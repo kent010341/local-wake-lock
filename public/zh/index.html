@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+    <link
+        rel="icon"
+        href="../favicon.svg"
+        type="image/svg+xml"
+    >
+    <link
+        rel="stylesheet"
+        href="../styles.css"
+    >
+
+    <link
+        rel="alternate"
+        hreflang="en"
+        href="../en/"
+    >
+    <link
+        rel="alternate"
+        hreflang="zh-TW"
+        href="../zh/"
+    >
+    <link
+        rel="alternate"
+        hreflang="x-default"
+        href="../"
+    >
+    <title>螢幕喚醒鎖定</title>
+</head>
+
+<body>
+    <main class="app">
+        <header class="app-header">
+            <h1>螢幕喚醒鎖定</h1>
+        </header>
+
+        <section
+            id="wake-status"
+            class="wake-status"
+            data-state="requesting"
+            aria-label="螢幕狀態"
+        >
+            <div
+                class="status-orb"
+                aria-hidden="true"
+            >
+                <span
+                    id="status-icon"
+                    class="icon icon-clock"
+                ></span>
+            </div>
+            <p
+                id="status"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+            >正在要求 wake lock…</p>
+            <p
+                id="visible-hint"
+                class="primary-instruction"
+            >
+                <span
+                    class="icon icon-eye"
+                    aria-hidden="true"
+                ></span>
+                <span>不用操作，保持這個頁面可見即可。</span>
+            </p>
+            <p
+                id="close-hint"
+                class="primary-instruction"
+                hidden
+            >
+                <span>你可以關閉這個頁面。</span>
+            </p>
+            <p
+                id="pip-hint"
+                class="primary-instruction"
+                hidden
+            >
+                <span>本頁可以最小化，但不要關閉。</span>
+            </p>
+            <p
+                id="ended-hint"
+                class="primary-instruction ended-hint"
+            >
+                <span><button
+                    id="resume-awake"
+                    class="text-link"
+                    type="button"
+                >繼續保持喚醒</button>，不限時間。</span>
+            </p>
+        </section>
+
+        <section
+            class="mini-controls"
+            aria-label="小視窗"
+        >
+            <div class="mini-buttons">
+                <button
+                    id="open-popup"
+                    class="text-button"
+                    type="button"
+                >彈出視窗</button>
+                <button
+                    id="open-pip"
+                    class="text-button"
+                    type="button"
+                    aria-describedby="pip-unsupported"
+                >置頂視窗</button>
+            </div>
+            <p
+                id="pip-unsupported"
+                class="mini-note"
+                hidden
+            >這個瀏覽器不支援置頂視窗（Picture-in-Picture）。</p>
+            <p
+                id="popup-notice"
+                class="notice error"
+                role="status"
+                hidden
+            >無法開啟小視窗。請允許這個網站開啟彈出式視窗，再按一次按鈕。</p>
+        </section>
+
+        <section
+            class="timer"
+            aria-label="可選的計時器"
+        >
+            <div class="timer-summary">
+                <p
+                    class="summary-text"
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                >
+                    <span
+                        class="icon icon-clock"
+                        aria-hidden="true"
+                    ></span>
+                    <span id="schedule-info">沒有時間限制</span>
+                </p>
+                <span
+                    class="tool"
+                    id="cancel-control"
+                    hidden
+                >
+                    <button
+                        id="cancel-schedule"
+                        class="icon-button"
+                        type="button"
+                        aria-label="取消計時器"
+                        aria-describedby="cancel-tooltip"
+                    >
+                        <span
+                            class="icon icon-timer-off"
+                            aria-hidden="true"
+                        ></span>
+                    </button>
+                    <span
+                        id="cancel-tooltip"
+                        class="tooltip"
+                        role="tooltip"
+                    >取消計時器</span>
+                </span>
+            </div>
+
+            <details id="timer-settings">
+                <summary
+                    aria-label="設定計時器"
+                    aria-describedby="timer-tooltip"
+                >
+                    <span
+                        class="icon icon-clock"
+                        aria-hidden="true"
+                    ></span>
+                    <span
+                        id="timer-tooltip"
+                        class="tooltip"
+                        role="tooltip"
+                    >設定計時器</span>
+                </summary>
+                <form
+                    id="schedule-form"
+                    novalidate
+                >
+                    <div class="number-field">
+                        <label for="duration-hours">小時</label>
+                        <input
+                            id="duration-hours"
+                            type="number"
+                            min="0"
+                            max="168"
+                            step="1"
+                            value="1"
+                            required
+                            aria-describedby="schedule-error"
+                        >
+                    </div>
+                    <div class="number-field">
+                        <label for="duration-minutes">分鐘</label>
+                        <input
+                            id="duration-minutes"
+                            type="number"
+                            min="0"
+                            max="59"
+                            step="1"
+                            value="0"
+                            required
+                            aria-describedby="schedule-error"
+                        >
+                    </div>
+                    <span class="tool apply-control">
+                        <button
+                            id="apply-schedule"
+                            class="icon-button"
+                            type="submit"
+                            aria-label="套用計時器"
+                            aria-describedby="apply-tooltip schedule-pending"
+                        >
+                            <span
+                                class="icon icon-check"
+                                aria-hidden="true"
+                            ></span>
+                        </button>
+                        <span
+                            id="apply-tooltip"
+                            class="tooltip"
+                            role="tooltip"
+                        >套用計時器</span>
+                    </span>
+                </form>
+            </details>
+
+            <p
+                id="schedule-pending"
+                class="notice pending"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                hidden
+            >
+                <span
+                    class="icon icon-triangle-alert"
+                    aria-hidden="true"
+                ></span>
+                <span id="pending-text"></span>
+            </p>
+            <p
+                id="schedule-error"
+                class="notice error"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                hidden
+            >
+                <span
+                    class="icon icon-triangle-alert"
+                    aria-hidden="true"
+                ></span>
+                <span id="error-text"></span>
+            </p>
+        </section>
+
+        <footer class="page-footer">
+            <p class="lang-switch">
+                <a
+                    id="lang-switch"
+                    href="../en/"
+                    hreflang="en"
+                    lang="en"
+                    data-locale="en"
+                >English</a>
+            </p>
+            <p
+                id="signal-status"
+                class="signal-status"
+                role="status"
+                aria-live="polite"
+            ></p>
+        </footer>
+    </main>
+    <script type="importmap">
+        { "imports": { "@wake-lock/": "../lib/" } }
+    </script>
+    <script
+        type="module"
+        src="../script.js"
+    ></script>
+</body>
+</html>

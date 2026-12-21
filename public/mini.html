@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+    <link
+        rel="icon"
+        href="./favicon.svg"
+        type="image/svg+xml"
+    >
+    <noscript>
+        <meta
+            http-equiv="refresh"
+            content="0; url=./en/mini.html"
+        >
+    </noscript>
+    <title>Screen Wake Lock</title>
+    <script type="importmap">
+        { "imports": { "@wake-lock/": "./lib/" } }
+    </script>
+    <script type="module">
+        import { redirectToLocale } from '@wake-lock/i18n.js';
+
+        redirectToLocale('mini.html');
+    </script>
+</head>
+<body>
+    <p>
+        <a href="./en/mini.html">English</a>
+        ·
+        <a
+            href="./zh/mini.html"
+            hreflang="zh-TW"
+            lang="zh-Hant-TW"
+        >中文</a>
+    </p>
+</body>
+</html>

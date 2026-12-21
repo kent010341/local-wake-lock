@@ -1,0 +1,25 @@
+{
+  "name": "local-wake-lock",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Keep the screen awake from a local page, and stop when a local job is done",
+  "license": "MIT",
+  "repository": "github:kent010341/local-wake-lock",
+  "bin": {
+    "local-wake-lock": "bin/local-wake-lock"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node bin/local-wake-lock",
+    "test": "node --experimental-vm-modules --no-warnings --test tests/*.test.mjs",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "http-server": "14.1.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

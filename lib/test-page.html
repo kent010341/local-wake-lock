@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>local-wake-lock SSE 測試頁</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  .row { display: flex; gap: .5rem; align-items: center; margin: .4rem 0; }
+  .pill { padding: .1rem .6rem; border-radius: 999px; background: #eee; font-weight: 600; }
+  .ok { background: #d7f5dd; color: #145a24; }
+  .warn { background: #fff1c7; color: #6b4e00; }
+  .bad { background: #fbd9d9; color: #7a1414; }
+  #log { background: #f6f6f6; padding: .6rem; height: 14rem; overflow: auto; font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; }
+  button { font: inherit; padding: .25rem .8rem; }
+  code { background: #f0f0f0; padding: 0 .25rem; }
+</style>
+</head>
+<body>
+<h1>local-wake-lock SSE 測試頁</h1>
+<p>只驗證 SSE，不含 wake lock。job：<code id="job"></code></p>
+<div class="row">連線：<span id="conn" class="pill warn">連線中</span></div>
+<div class="row">狀態：<span id="state" class="pill">未知</span></div>
+<div class="row"><button id="done">POST /done</button><button id="reset">POST /reset</button></div>
+<p>或在終端機：<code id="curl"></code></p>
+<div id="log"></div>
+<script>
+  const job = new URLSearchParams(location.search).get('job') || 'default';
+  const q = job === 'default' ? '' : '?job=' + encodeURIComponent(job);
+  const $ = (id) => document.getElementById(id);
+  $('job').textContent = job;
+  $('curl').textContent = 'curl -X POST ' + location.origin + '/done' + q;
+  const log = (s) => { $('log').textContent += new Date().toLocaleTimeString() + '  ' + s + '\n'; $('log').scrollTop = 1e9; };
+  const setPill = (el, text, cls) => { el.textContent = text; el.className = 'pill ' + (cls || ''); };
+  const showState = (done) => setPill($('state'), done ? '已完成' : '未完成', done ? 'ok' : '');
+
+  const es = new EventSource('/events' + q);
+  es.onopen = () => { setPill($('conn'), '已連線', 'ok'); log('open'); };
+  es.onerror = () => {
+    const closed = es.readyState === EventSource.CLOSED;
+    setPill($('conn'), closed ? '已關閉' : '重連中', closed ? 'bad' : 'warn');
+    log('error (readyState=' + es.readyState + ')');
+  };
+  es.addEventListener('status', (e) => { const d = JSON.parse(e.data); showState(d.done); log('status ' + e.data); });
+  es.addEventListener('done', (e) => { showState(true); log('done ' + e.data); });
+
+  const post = (p) => fetch(p + q, { method: 'POST' }).then((r) => log('POST ' + p + ' -> ' + r.status), (e) => log('POST ' + p + ' failed: ' + e));
+  $('done').textContent = 'POST /done';
+  $('reset').textContent = 'POST /reset';
+  $('done').onclick = () => post('/done');
+  $('reset').onclick = () => post('/reset');
+</script>
+</body>
+</html>

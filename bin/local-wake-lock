@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+// No file extension, so this is CommonJS; import() loads the ES module CLI.
+import('../lib/cli.mjs').then(({ main }) => main());

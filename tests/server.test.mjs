@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { ensureDependencies, parseArgs, signal, start } from '../lib/cli.mjs';
+
+const BIN = fileURLToPath(new URL('../bin/local-wake-lock', import.meta.url));
+
+let server;
+let port;
+const opened = [];
+
+before(async () => {
+  server = await start(0, { open: (url) => opened.push(url) });
+  port = Number(new URL(server.url).port);
+});
+after(() => server.close());
+
+function request(method, path, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path, headers }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (d) => (body += d));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+/** Open an SSE stream; `next()` resolves with the next event that carries data. */
+async function openSse(path = '/events') {
+  const controller = new AbortController();
+  const res = await fetch(`http://127.0.0.1:${port}${path}`, { signal: controller.signal });
+  assert.equal(res.headers.get('content-type'), 'text/event-stream; charset=utf-8');
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  return {
+    async next() {
+      for (;;) {
+        const end = buffer.indexOf('\n\n');
+        if (end < 0) {
+          buffer += (await reader.read()).value;
+          continue;
+        }
+        const block = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        const match = block.match(/^event: (.*)\ndata: (.*)$/);
+        if (match) return { event: match[1], data: JSON.parse(match[2]) };
+      }
+    },
+    close: () => controller.abort(),
+  };
+}
+
+function runBin(...args) {
+  return new Promise((resolve) => {
+    const proc = spawn(process.execPath, [BIN, ...args]);
+    let out = '';
+    let err = '';
+    proc.stdout.on('data', (d) => (out += d));
+    proc.stderr.on('data', (d) => (err += d));
+    proc.on('close', (code) => resolve({ code, out, err }));
+  });
+}
+
+test('start opens the page once', () => {
+  assert.deepEqual(opened, [server.url]);
+});
+
+test('done reaches live and late subscribers, repeats with a newer at, and resets', { timeout: 5000 }, async () => {
+  const live = await openSse();
+  assert.deepEqual(await live.next(), { event: 'status', data: { done: false } });
+  assert.equal((await request('POST', '/done')).status, 204);
+  const first = await live.next();
+  assert.equal(first.event, 'done');
+  assert.ok(Number.isSafeInteger(first.data.at));
+
+  const late = await openSse();
+  assert.deepEqual(await late.next(), first);
+  assert.deepEqual(JSON.parse((await request('GET', '/status')).body), first.data);
+
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await request('POST', '/done');
+  assert.ok((await live.next()).data.at > first.data.at);
+
+  assert.equal((await request('POST', '/reset')).status, 204);
+  assert.deepEqual(await live.next(), { event: 'status', data: { done: false } });
+  live.close();
+  late.close();
+});
+
+test('jobs are isolated; job and id are interchangeable', { timeout: 5000 }, async () => {
+  const build = await openSse('/events?job=build');
+  await build.next();
+  await request('POST', '/done?id=other');
+  await request('POST', '/done?id=build');
+  assert.equal((await build.next()).event, 'done');
+  assert.equal(JSON.parse((await request('GET', '/status')).body).done, false);
+  build.close();
+});
+
+test('pages, modules and the test page are served; nothing else is', async () => {
+  const types = {
+    '/': 'text/html', '/en/': 'text/html', '/zh/mini.html': 'text/html', '/script.js': 'javascript',
+    '/lib/i18n.js': 'javascript', '/styles.css': 'text/css', '/favicon.svg': 'image/svg+xml', '/_test': 'text/html',
+  };
+  for (const [path, type] of Object.entries(types)) {
+    const res = await request('GET', path);
+    assert.equal(res.status, 200, path);
+    assert.ok(res.headers['content-type'].includes(type), path);
+  }
+  assert.equal((await request('HEAD', '/en/')).body, '');
+  assert.equal((await request('GET', '/missing.txt')).status, 404);
+  const listing = await request('GET', '/assets/');
+  assert.equal(listing.status, 403);
+  assert.ok(!listing.body.includes('icons'), 'no directory listing');
+  for (const evil of [
+    '/../package.json', '/lib/../../package.json', '/%2e%2e/package.json', '/..%2fpackage.json',
+    '/..%5cpackage.json', '/lib/..%5c..%5cpackage.json', '/%2e%2e%2fpackage.json', '/..%252fpackage.json', '/%00',
+  ]) {
+    const res = await request('GET', evil);
+    assert.notEqual(res.status, 200, evil);
+    assert.ok(!res.body.includes('http-server"'), evil);
+  }
+});
+
+test('Host, method and cross-origin POST checks', async () => {
+  assert.equal((await request('GET', '/status', { Host: `evil.example:${port}` })).status, 403);
+  assert.equal((await request('GET', '/status', { Host: `localhost:${port}` })).status, 200);
+  assert.equal((await request('GET', '/done')).status, 405);
+  assert.equal((await request('POST', '/status')).status, 405);
+  assert.equal((await request('POST', '/en/')).status, 405);
+  for (const Origin of ['https://evil.example', 'null', `http://127.0.0.1:${port + 1}`]) {
+    assert.equal((await request('POST', '/done', { Origin })).status, 403, Origin);
+    assert.equal((await request('POST', '/reset', { Origin })).status, 403, Origin);
+  }
+  assert.equal(JSON.parse((await request('GET', '/status')).body).done, false);
+  assert.equal((await request('POST', '/reset', { Origin: `http://127.0.0.1:${port}` })).status, 204);
+});
+
+test('CLI sends done, status and reset to a running server', async () => {
+  const p = String(port);
+  assert.equal((await runBin('done', 'cli job', '--port', p)).code, 0);
+  assert.equal(JSON.parse((await runBin('status', 'cli job', '--port', p)).out).done, true);
+  assert.equal((await runBin('reset', 'cli job', '--port', p)).code, 0);
+  assert.equal(JSON.parse(await signal('status', 'cli job', port)).done, false);
+});
+
+test('CLI failures exit 1 with one readable line', async () => {
+  const inUse = await runBin('--port', String(port));
+  assert.equal(inUse.code, 1);
+  assert.match(inUse.err, /already in use/);
+  const offline = await runBin('done', '--port', '1');
+  assert.equal(offline.code, 1);
+  assert.match(offline.err, /^error: cannot reach/);
+  for (const args of [['bogus'], ['--static', 'x'], ['--port'], ['--port', '70000'], ['start', 'x'], ['done', 'a', 'b']]) {
+    const res = await runBin(...args);
+    assert.equal(res.code, 1, args.join(' '));
+    assert.match(res.err, /^error: /);
+  }
+  assert.match((await runBin('--help')).out, /usage:/);
+});
+
+test('parseArgs defaults', () => {
+  assert.deepEqual(parseArgs([]), { command: 'start', job: undefined, port: 8787 });
+  assert.deepEqual(parseArgs(['done', 'build', '-p', '9000']), { command: 'done', job: 'build', port: 9000 });
+});
+
+test('missing http-server is installed once, and a failed install explains what to run', () => {
+  let installed = false;
+  let runs = 0;
+  ensureDependencies({ has: () => installed, install: () => ((runs += 1), (installed = true)) });
+  ensureDependencies({ has: () => installed, install: () => ((runs += 1), true) });
+  assert.equal(runs, 1);
+  assert.throws(() => ensureDependencies({ has: () => false, install: () => false }), /npm ci --omit=dev/);
+});

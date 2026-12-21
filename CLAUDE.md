@@ -1,0 +1,55 @@
+# local-wake-lock
+
+One local server that serves a screen wake lock page and a "job done" signal API. Merged from two earlier projects (a static wake lock page and an SSE done-signal server); it does not depend on them.
+
+## Principles
+
+- The user's intended action on the page is **doing nothing**. Keep the UI minimal and use plain technical terms: no themes, puns or decoration.
+- The page is plain HTML / JS / CSS: no build step, no framework. The only runtime dependency is `http-server` (exact version).
+- States and errors stay visible as text; respect `prefers-reduced-motion`.
+- Endpoints are fixed and same-origin. Do not add path, CORS or signal on/off settings; `--port` is the only option.
+
+## Commands
+
+- `npm start` / `node bin/local-wake-lock [--port N]` - start; always opens the default browser.
+- `npm test` - unit, server and CLI tests (Node test runner, no browser).
+- `npm run test:e2e` - Playwright with real Chromium (`npx playwright install chromium` once).
+
+## Structure
+
+- `bin/local-wake-lock` - extensionless Node entry (POSIX, Git Bash, npm link). CommonJS, because `package.json` must not set `"type": "module"` (older Node could not even print the version error). `bin/local-wake-lock.cmd` calls it for cmd / PowerShell.
+- `lib/cli.mjs` - arguments, Node version check, dependency check and one-time `npm ci --omit=dev`, browser opening, `done|reset|status` client. Static imports must be Node built-ins only.
+- `lib/server.mjs` - `createServer()`: Host and Origin checks, API, SSE; everything else is handed to http-server's request listener. SSE must not go through http-server's middleware.
+- `lib/test-page.html` - page served at `/_test`.
+- `public/` - everything the browser may fetch.
+  - `index.html`, `mini.html` - redirect to `./<locale>/`, keeping query and hash.
+  - `en/`, `zh/` - locale copies of the full page and the mini page (280x240). Same structure and ids (tested).
+  - `script.js`, `styles.css` (full page), `mini.js`, `mini.css` (mini page) - shared by both locales.
+  - `lib/` (import map alias `@wake-lock/`): `wake-controller.js` (per-document lock, 1s retry, deadline), `session.js` (settings shared across windows), `status-view.js` (icon and status text), `window-navigation.js` (pop-up, Picture-in-Picture, return link), `done-signal.js` (`/events` listener), `i18n.js`.
+  - `assets/icons/` - Lucide SVGs with their license text.
+- `tests/behavior.test.mjs` - browser modules in mocked `vm` contexts; a module loaded there cannot import other modules. `tests/server.test.mjs` - server and CLI. `e2e/app.spec.mjs` - one server per test.
+
+## Endpoints
+
+`GET /events`, `GET /status`, `POST /done`, `POST /reset`, `GET /_test`; `?job=` and `?id=` are interchangeable. The page listens to the default job only.
+
+## Behavior notes
+
+- Each visible document holds its own lock; hidden documents lose it. A fully covered window counts as hidden.
+- Session: `?session=<uuid>` in the URL; settings (absolute `deadline`, `duration`, `done`, `resumedAt`) in localStorage plus BroadcastChannel. `127.0.0.1` and `localhost`, and each port, are separate origins with separate storage.
+- Mini windows: at most one per full page. The new kind opens first, then the other closes, so a blocked pop-up never costs the current window. PiP needs a click, a secure context and a top-level page; any failure falls back to the pop-up. The PiP window is an iframe of `mini.html?...&pip` and closes with the full page; the pop-up outlives it.
+- Pop-up position: `left=0,top=99999` relies on the browser clamping it to the bottom left. Do not compute screen positions.
+- `?popup` opens the pop-up on load, never PiP (no user gesture).
+- Done signal: a signal counts only if its `at` >= max(document start, session `resumedAt`), so an old done state does not stop a fresh page. Resuming, cancelling or applying a timer sets `done: false, resumedAt: now`. `done` wins over an expired timer. The mini page listens too.
+- The browser reconnects `/events` after network errors; a stream it closes for good is replaced after 5s. A lost server never affects the wake lock.
+
+## i18n
+
+Locales: `en`, `zh` (zh-TW, used for every `zh-*`). Static text: edit both `public/en/` and `public/zh/`. Script-rendered text: add the key to both dictionaries in `public/lib/i18n.js` with the same placeholders (tested).
+
+## Git workflow
+
+- Remote: `git@github.com:kent010341/local-wake-lock.git`. Commit directly to `master`; no branches or pull requests needed.
+- When a single task is complete and `npm test` and `npm run test:e2e` pass, push right away without asking.
+- On Windows, push from PowerShell, not Git Bash: the SSH key is in the Windows ssh-agent.
+- `bin/local-wake-lock` must stay LF and executable in git (`git update-index --chmod=+x`); `*.cmd` is CRLF.

@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+    <link
+        rel="icon"
+        href="../favicon.svg"
+        type="image/svg+xml"
+    >
+    <link
+        rel="stylesheet"
+        href="../styles.css"
+    >
+
+    <link
+        rel="alternate"
+        hreflang="en"
+        href="../en/"
+    >
+    <link
+        rel="alternate"
+        hreflang="zh-TW"
+        href="../zh/"
+    >
+    <link
+        rel="alternate"
+        hreflang="x-default"
+        href="../"
+    >
+    <title>Screen Wake Lock</title>
+</head>
+
+<body>
+    <main class="app">
+        <header class="app-header">
+            <h1>Screen Wake Lock</h1>
+        </header>
+
+        <section
+            id="wake-status"
+            class="wake-status"
+            data-state="requesting"
+            aria-label="Screen status"
+        >
+            <div
+                class="status-orb"
+                aria-hidden="true"
+            >
+                <span
+                    id="status-icon"
+                    class="icon icon-clock"
+                ></span>
+            </div>
+            <p
+                id="status"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+            >Requesting wake lock…</p>
+            <p
+                id="visible-hint"
+                class="primary-instruction"
+            >
+                <span
+                    class="icon icon-eye"
+                    aria-hidden="true"
+                ></span>
+                <span>Nothing to do. Keep this page visible.</span>
+            </p>
+            <p
+                id="close-hint"
+                class="primary-instruction"
+                hidden
+            >
+                <span>You can close this page.</span>
+            </p>
+            <p
+                id="pip-hint"
+                class="primary-instruction"
+                hidden
+            >
+                <span>You can minimize this page, but keep it open.</span>
+            </p>
+            <p
+                id="ended-hint"
+                class="primary-instruction ended-hint"
+            >
+                <span><button
+                    id="resume-awake"
+                    class="text-link"
+                    type="button"
+                >Keep awake</button> with no time limit.</span>
+            </p>
+        </section>
+
+        <section
+            class="mini-controls"
+            aria-label="Mini window"
+        >
+            <div class="mini-buttons">
+                <button
+                    id="open-popup"
+                    class="text-button"
+                    type="button"
+                >Pop-up window</button>
+                <button
+                    id="open-pip"
+                    class="text-button"
+                    type="button"
+                    aria-describedby="pip-unsupported"
+                >Always-on-top window</button>
+            </div>
+            <p
+                id="pip-unsupported"
+                class="mini-note"
+                hidden
+            >This browser does not support always-on-top windows (Picture-in-Picture).</p>
+            <p
+                id="popup-notice"
+                class="notice error"
+                role="status"
+                hidden
+            >Unable to open the mini window. Allow pop-ups for this site, then press the button again.</p>
+        </section>
+
+        <section
+            class="timer"
+            aria-label="Optional timer"
+        >
+            <div class="timer-summary">
+                <p
+                    class="summary-text"
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                >
+                    <span
+                        class="icon icon-clock"
+                        aria-hidden="true"
+                    ></span>
+                    <span id="schedule-info">No time limit</span>
+                </p>
+                <span
+                    class="tool"
+                    id="cancel-control"
+                    hidden
+                >
+                    <button
+                        id="cancel-schedule"
+                        class="icon-button"
+                        type="button"
+                        aria-label="Cancel timer"
+                        aria-describedby="cancel-tooltip"
+                    >
+                        <span
+                            class="icon icon-timer-off"
+                            aria-hidden="true"
+                        ></span>
+                    </button>
+                    <span
+                        id="cancel-tooltip"
+                        class="tooltip"
+                        role="tooltip"
+                    >Cancel timer</span>
+                </span>
+            </div>
+
+            <details id="timer-settings">
+                <summary
+                    aria-label="Set timer"
+                    aria-describedby="timer-tooltip"
+                >
+                    <span
+                        class="icon icon-clock"
+                        aria-hidden="true"
+                    ></span>
+                    <span
+                        id="timer-tooltip"
+                        class="tooltip"
+                        role="tooltip"
+                    >Set timer</span>
+                </summary>
+                <form
+                    id="schedule-form"
+                    novalidate
+                >
+                    <div class="number-field">
+                        <label for="duration-hours">Hours</label>
+                        <input
+                            id="duration-hours"
+                            type="number"
+                            min="0"
+                            max="168"
+                            step="1"
+                            value="1"
+                            required
+                            aria-describedby="schedule-error"
+                        >
+                    </div>
+                    <div class="number-field">
+                        <label for="duration-minutes">Minutes</label>
+                        <input
+                            id="duration-minutes"
+                            type="number"
+                            min="0"
+                            max="59"
+                            step="1"
+                            value="0"
+                            required
+                            aria-describedby="schedule-error"
+                        >
+                    </div>
+                    <span class="tool apply-control">
+                        <button
+                            id="apply-schedule"
+                            class="icon-button"
+                            type="submit"
+                            aria-label="Apply timer"
+                            aria-describedby="apply-tooltip schedule-pending"
+                        >
+                            <span
+                                class="icon icon-check"
+                                aria-hidden="true"
+                            ></span>
+                        </button>
+                        <span
+                            id="apply-tooltip"
+                            class="tooltip"
+                            role="tooltip"
+                        >Apply timer</span>
+                    </span>
+                </form>
+            </details>
+
+            <p
+                id="schedule-pending"
+                class="notice pending"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                hidden
+            >
+                <span
+                    class="icon icon-triangle-alert"
+                    aria-hidden="true"
+                ></span>
+                <span id="pending-text"></span>
+            </p>
+            <p
+                id="schedule-error"
+                class="notice error"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                hidden
+            >
+                <span
+                    class="icon icon-triangle-alert"
+                    aria-hidden="true"
+                ></span>
+                <span id="error-text"></span>
+            </p>
+        </section>
+
+        <footer class="page-footer">
+            <p class="lang-switch">
+                <a
+                    id="lang-switch"
+                    href="../zh/"
+                    hreflang="zh-TW"
+                    lang="zh-Hant-TW"
+                    data-locale="zh"
+                >中文</a>
+            </p>
+            <p
+                id="signal-status"
+                class="signal-status"
+                role="status"
+                aria-live="polite"
+            ></p>
+        </footer>
+    </main>
+    <script type="importmap">
+        { "imports": { "@wake-lock/": "../lib/" } }
+    </script>
+    <script
+        type="module"
+        src="../script.js"
+    ></script>
+</body>
+</html>
