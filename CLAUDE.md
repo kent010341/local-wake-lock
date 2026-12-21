@@ -19,7 +19,7 @@ One local server that serves a screen wake lock page and a "job done" signal API
 
 - `bin/local-wake-lock` - extensionless Node entry (POSIX, Git Bash, npm link). CommonJS, because `package.json` must not set `"type": "module"` (older Node could not even print the version error). `bin/local-wake-lock.cmd` calls it for cmd / PowerShell.
 - `lib/cli.mjs` - arguments, Node version check, dependency check and one-time `npm ci --omit=dev`, browser opening, `done|reset|status` client. Static imports must be Node built-ins only.
-- `lib/server.mjs` - `createServer()`: Host and Origin checks, API, SSE; everything else is handed to http-server's request listener. SSE must not go through http-server's middleware.
+- `lib/server.mjs` - `createServer()`: Host and cross-site checks, API, SSE; everything else is handed to http-server's request listener. SSE must not go through http-server's middleware.
 - `lib/test-page.html` - page served at `/_test`.
 - `public/` - everything the browser may fetch.
   - `index.html`, `mini.html` - redirect to `./<locale>/`, keeping query and hash.
@@ -31,7 +31,7 @@ One local server that serves a screen wake lock page and a "job done" signal API
 
 ## Endpoints
 
-`GET /events`, `GET /status`, `POST /done`, `POST /reset`, `GET /_test`; `?job=` and `?id=` are interchangeable. The page listens to the default job only.
+`GET /events`, `GET /status`, `GET /done`, `GET /reset`, `GET /_test`. No parameters: there is one done state, because the machine has one screen to keep awake. `/done` and `/reset` are GET so they are easy to call and to put in a prompt; cross-site and preload requests are rejected by `Origin`, `Sec-Fetch-Site` and `Sec-Purpose`.
 
 ## Behavior notes
 

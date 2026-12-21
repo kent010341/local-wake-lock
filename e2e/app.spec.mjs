@@ -32,7 +32,7 @@ test('the page takes the wake lock with no action and keeps a session in the URL
 
 test('a done signal from the CLI releases the lock; Keep awake resumes', async ({ page, server }) => {
   await openPage(page, server);
-  await signal('done', undefined, server.port);
+  await signal('done', server.port);
   await expect(status(page)).toHaveText('Job done — screen can sleep');
   await expect(page.locator('#schedule-info')).toHaveText('Stopped by the done signal');
   await expect(page.locator('#visible-hint')).toBeHidden();
@@ -41,16 +41,33 @@ test('a done signal from the CLI releases the lock; Keep awake resumes', async (
   // The server replays the old signal on reconnect; it must not stop the page again.
   await expect(page.locator('#signal-status')).toHaveText('Done signal: listening');
   await expect(status(page)).toHaveText(ACTIVE);
-  await signal('done', undefined, server.port);
+  await signal('done', server.port);
   await expect(status(page)).toHaveText('Job done — screen can sleep');
 });
 
-test('an earlier done state and other jobs do not stop a fresh page', async ({ page, server }) => {
-  await signal('done', undefined, server.port);
+test('an earlier done state does not stop a fresh page', async ({ page, server }) => {
+  await signal('done', server.port);
   await openPage(page, server);
-  await signal('done', 'build', server.port);
   await page.waitForTimeout(300);
   await expect(status(page)).toHaveText(ACTIVE);
+});
+
+test('/done works from the address bar and the test page, but not from another site', async ({ page, server }) => {
+  const isDone = async () => JSON.parse(await signal('status', server.port)).done;
+  // localhost and 127.0.0.1 are different sites.
+  await page.goto(`http://localhost:${server.port}/_test`);
+  const blocked = page.waitForResponse(`${server.url}done`);
+  await page.evaluate((src) => { new Image().src = src; }, `${server.url}done`);
+  expect((await blocked).status()).toBe(403);
+  expect(await isDone()).toBe(false);
+
+  await page.getByRole('button', { name: 'GET /done' }).click();
+  await expect(page.locator('#state')).toHaveText('已完成');
+  await page.getByRole('button', { name: 'GET /reset' }).click();
+  await expect(page.locator('#state')).toHaveText('未完成');
+
+  await page.goto(`http://localhost:${server.port}/done`).catch(() => {}); // 204: the browser stays where it is
+  await expect(page.locator('#state')).toHaveText('已完成');
 });
 
 test('the lock stays when the server goes away', async ({ page, server }) => {
@@ -90,7 +107,7 @@ test('pop-up window shares the timer, survives the full page, and still gets the
   await page.getByRole('button', { name: 'Apply timer' }).click();
   await expect(popup.locator('#schedule-info')).toHaveText(/remaining$/);
   await page.close();
-  await signal('done', undefined, server.port);
+  await signal('done', server.port);
   await expect(status(popup)).toHaveText('Job done — screen can sleep');
 });
 
@@ -110,7 +127,7 @@ test('always-on-top window opens and replaces the pop-up', async ({ page, server
     return { status: doc?.getElementById('status')?.textContent, coverHidden: doc?.getElementById('cover-hint')?.hidden };
   });
   await expect.poll(mini).toEqual({ status: ACTIVE, coverHidden: true });
-  await signal('done', undefined, server.port);
+  await signal('done', server.port);
   await expect.poll(async () => (await mini()).status).toBe('Job done — screen can sleep');
   await page.evaluate(() => window.documentPictureInPicture.window.close());
   await expect(page.locator('#pip-hint')).toBeHidden();

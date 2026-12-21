@@ -18,23 +18,20 @@
 </head>
 <body>
 <h1>local-wake-lock SSE 測試頁</h1>
-<p>只驗證 SSE，不含 wake lock。job：<code id="job"></code></p>
+<p>只驗證 SSE，不含 wake lock。</p>
 <div class="row">連線：<span id="conn" class="pill warn">連線中</span></div>
 <div class="row">狀態：<span id="state" class="pill">未知</span></div>
-<div class="row"><button id="done">POST /done</button><button id="reset">POST /reset</button></div>
+<div class="row"><button id="done">GET /done</button><button id="reset">GET /reset</button></div>
 <p>或在終端機：<code id="curl"></code></p>
 <div id="log"></div>
 <script>
-  const job = new URLSearchParams(location.search).get('job') || 'default';
-  const q = job === 'default' ? '' : '?job=' + encodeURIComponent(job);
   const $ = (id) => document.getElementById(id);
-  $('job').textContent = job;
-  $('curl').textContent = 'curl -X POST ' + location.origin + '/done' + q;
+  $('curl').textContent = 'curl ' + location.origin + '/done';
   const log = (s) => { $('log').textContent += new Date().toLocaleTimeString() + '  ' + s + '\n'; $('log').scrollTop = 1e9; };
   const setPill = (el, text, cls) => { el.textContent = text; el.className = 'pill ' + (cls || ''); };
   const showState = (done) => setPill($('state'), done ? '已完成' : '未完成', done ? 'ok' : '');
 
-  const es = new EventSource('/events' + q);
+  const es = new EventSource('/events');
   es.onopen = () => { setPill($('conn'), '已連線', 'ok'); log('open'); };
   es.onerror = () => {
     const closed = es.readyState === EventSource.CLOSED;
@@ -44,11 +41,9 @@
   es.addEventListener('status', (e) => { const d = JSON.parse(e.data); showState(d.done); log('status ' + e.data); });
   es.addEventListener('done', (e) => { showState(true); log('done ' + e.data); });
 
-  const post = (p) => fetch(p + q, { method: 'POST' }).then((r) => log('POST ' + p + ' -> ' + r.status), (e) => log('POST ' + p + ' failed: ' + e));
-  $('done').textContent = 'POST /done';
-  $('reset').textContent = 'POST /reset';
-  $('done').onclick = () => post('/done');
-  $('reset').onclick = () => post('/reset');
+  const send = (p) => fetch(p).then((r) => log('GET ' + p + ' -> ' + r.status), (e) => log('GET ' + p + ' failed: ' + e));
+  $('done').onclick = () => send('/done');
+  $('reset').onclick = () => send('/reset');
 </script>
 </body>
 </html>

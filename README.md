@@ -35,7 +35,7 @@ local-wake-lock status               # {"done":false} or {"done":true,"at":<ms>}
 local-wake-lock reset
 ```
 
-`done`, `reset` and `status` take an optional job name and `--port`. The page listens to the default job, so leave the name out to stop its wake lock. Named jobs are for your own SSE clients.
+`done`, `reset` and `status` also take `--port`. Without the CLI, or in a prompt for an AI agent: `curl http://127.0.0.1:8787/done`. Opening that address in a browser works too (the browser stays on its current page).
 
 ### The page
 
@@ -51,15 +51,15 @@ local-wake-lock reset
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/events[?job=]` | SSE: the current state on connect, then changes; `: ping` every 20 seconds |
-| GET | `/status[?job=]` | `{"done": false}` or `{"done": true, "at": <ms>}` |
-| POST | `/done[?id=]` | Mark done with a new `at` and broadcast; 204 |
-| POST | `/reset[?id=]` | Clear and broadcast; 204 |
+| GET | `/events` | SSE: the current state on connect, then changes; `: ping` every 20 seconds |
+| GET | `/status` | `{"done": false}` or `{"done": true, "at": <ms>}` |
+| GET | `/done` | Mark done with a new `at` and broadcast; 204 |
+| GET | `/reset` | Clear and broadcast; 204 |
 | GET | `/_test` | SSE test page without a wake lock |
 
-`job` and `id` are interchangeable and default to `default`. SSE events are `status` (`{"done":false}`) and `done` (`{"done":true,"at":<ms>}`). A new connection first gets the current state, so compare `at` with when you started waiting. State lives in memory only. Without the CLI: `curl -X POST http://127.0.0.1:8787/done`.
+No endpoint takes parameters; there is one shared done state. SSE events are `status` (`{"done":false}`) and `done` (`{"done":true,"at":<ms>}`). A new connection first gets the current state, so compare `at` with when you started waiting. State lives in memory only.
 
-The server binds `127.0.0.1` only, rejects unknown `Host` headers (DNS rebinding), and rejects `POST` requests from other sites.
+The server binds `127.0.0.1` only, rejects unknown `Host` headers (DNS rebinding), and rejects `/done` and `/reset` requests that come from other sites (`Origin`, `Sec-Fetch-Site`) or from browser preloading (`Sec-Purpose`).
 
 ## Known limits
 
