@@ -226,9 +226,10 @@ setupMiniButtons(session, kind => {
     showStatus();
 });
 setupLanguageSwitch();
-/** Quiet done-signal connection line in the footer; empty while not listening. */
+/** Quiet done-signal line in the footer: connection and unreturned tickets; empty without EventSource. */
 const signalStatus = document.getElementById('signal-status');
-setupDoneSignal(session, state => {
-    signalStatus.textContent = state === 'idle' ? '' : t('signal.' + state);
+setupDoneSignal(session, (state, waiting) => {
+    signalStatus.textContent = state === 'idle' ? ''
+        : waiting > 0 ? t('signal.waiting', { n: waiting }) : t('signal.' + state);
 });
 controller.start();

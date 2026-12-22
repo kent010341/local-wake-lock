@@ -18,7 +18,7 @@ One local server that serves a screen wake lock page and a "job done" signal API
 ## Structure
 
 - `bin/local-wake-lock` - extensionless Node entry (POSIX, Git Bash, npm link). CommonJS, because `package.json` must not set `"type": "module"` (older Node could not even print the version error). `bin/local-wake-lock.cmd` calls it for cmd / PowerShell.
-- `lib/cli.mjs` - arguments, Node version check, dependency check and one-time `npm ci --omit=dev`, browser opening, `done|reset|status` client. Static imports must be Node built-ins only.
+- `lib/cli.mjs` - arguments, Node version check, dependency check and one-time `npm ci --omit=dev`, browser opening, `ticket|done|reset|status` client. Static imports must be Node built-ins only.
 - `lib/server.mjs` - `createServer()`: Host and cross-site checks, API, SSE; everything else is handed to http-server's request listener. SSE must not go through http-server's middleware.
 - `lib/test-page.html` - page served at `/_test`.
 - `public/` - everything the browser may fetch.
@@ -31,7 +31,12 @@ One local server that serves a screen wake lock page and a "job done" signal API
 
 ## Endpoints
 
-`GET /events`, `GET /status`, `GET /done`, `GET /reset`, `GET /_test`. No parameters: there is one done state, because the machine has one screen to keep awake. `/done` and `/reset` are GET so they are easy to call and to put in a prompt; cross-site and preload requests are rejected by `Origin`, `Sec-Fetch-Site` and `Sec-Purpose`.
+`GET /events`, `GET /status`, `GET /ticket`, `GET /done[?ticket=<id>]`, `GET /reset`, `GET /_test`. There is one done state, because the machine has one screen to keep awake; `ticket` is the only parameter. Tickets let several agents share it: done is set when the last one is returned.
+
+- Tickets never expire; a person returns a lost one, or uses `/reset` then `/done`. `/reset` alone does not release the screen.
+- `/done` without a ticket is 409 while tickets are out. A returned or cleared ticket is 200 (safe to retry), a never-issued one 404 (a typo must not look like success, or the real ticket keeps the screen awake), an empty one 400 (unset shell variable).
+
+`/ticket`, `/done` and `/reset` are GET so they are easy to call and to put in a prompt; cross-site and preload requests are rejected by `Origin`, `Sec-Fetch-Site` and `Sec-Purpose`.
 
 ## Behavior notes
 
@@ -41,7 +46,9 @@ One local server that serves a screen wake lock page and a "job done" signal API
 - Pop-up position: `left=0,top=99999` relies on the browser clamping it to the bottom left. Do not compute screen positions.
 - `?popup` opens the pop-up on load, never PiP (no user gesture).
 - Done signal: a signal counts only if its `at` >= max(document start, session `resumedAt`), so an old done state does not stop a fresh page. Resuming, cancelling or applying a timer sets `done: false, resumedAt: now`. `done` wins over an expired timer. The mini page listens too.
+- Pages keep listening while done. A `status` with tickets resumes a done session but must not touch `resumedAt`: the ticket may already be returned, and that done signal would be ignored as too old. The timer is kept.
 - The browser reconnects `/events` after network errors; a stream it closes for good is replaced after 5s. A lost server never affects the wake lock.
+- `crypto.randomUUID` needs a secure context, so `session.js` falls back to `crypto.getRandomValues`. Tickets come from Node and need no fallback.
 
 ## i18n
 

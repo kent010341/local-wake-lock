@@ -21,6 +21,8 @@
 <p>只驗證 SSE，不含 wake lock。</p>
 <div class="row">連線：<span id="conn" class="pill warn">連線中</span></div>
 <div class="row">狀態：<span id="state" class="pill">未知</span></div>
+<div class="row">未歸還號碼：<span id="tickets" class="pill">0</span></div>
+<div class="row"><button id="take">抽號碼</button><button id="return" disabled>歸還最後抽的號碼</button></div>
 <div class="row"><button id="done">GET /done</button><button id="reset">GET /reset</button></div>
 <p>或在終端機：<code id="curl"></code></p>
 <div id="log"></div>
@@ -31,6 +33,9 @@
   const setPill = (el, text, cls) => { el.textContent = text; el.className = 'pill ' + (cls || ''); };
   const showState = (done) => setPill($('state'), done ? '已完成' : '未完成', done ? 'ok' : '');
 
+  const showTickets = (tickets) => { $('tickets').textContent = tickets.length; };
+  const drawn = [];
+
   const es = new EventSource('/events');
   es.onopen = () => { setPill($('conn'), '已連線', 'ok'); log('open'); };
   es.onerror = () => {
@@ -38,10 +43,29 @@
     setPill($('conn'), closed ? '已關閉' : '重連中', closed ? 'bad' : 'warn');
     log('error (readyState=' + es.readyState + ')');
   };
-  es.addEventListener('status', (e) => { const d = JSON.parse(e.data); showState(d.done); log('status ' + e.data); });
-  es.addEventListener('done', (e) => { showState(true); log('done ' + e.data); });
+  es.addEventListener('status', (e) => { const d = JSON.parse(e.data); showState(d.done); showTickets(d.tickets); log('status ' + e.data); });
+  es.addEventListener('done', (e) => { showState(true); showTickets(JSON.parse(e.data).tickets); log('done ' + e.data); });
 
-  const send = (p) => fetch(p).then((r) => log('GET ' + p + ' -> ' + r.status), (e) => log('GET ' + p + ' failed: ' + e));
+  const send = async (p) => {
+    try {
+      const r = await fetch(p);
+      const text = await r.text();
+      log('GET ' + p + ' -> ' + r.status + (text && ' ' + text));
+      return r.ok ? text : null;
+    } catch (e) {
+      log('GET ' + p + ' failed: ' + e);
+      return null;
+    }
+  };
+  $('take').onclick = async () => {
+    const ticket = await send('/ticket');
+    if (ticket) drawn.push(ticket);
+    $('return').disabled = !drawn.length;
+  };
+  $('return').onclick = () => {
+    send('/done?ticket=' + drawn.pop());
+    $('return').disabled = !drawn.length;
+  };
   $('done').onclick = () => send('/done');
   $('reset').onclick = () => send('/reset');
 </script>

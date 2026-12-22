@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createContext, SourceTextModule } from 'node:vm';
@@ -368,6 +369,27 @@ test('session settings accept optional done fields and reject malformed ones', a
     assert.equal(later.exports.createSession().getSettings().done, undefined);
 });
 
+test('session ids are valid UUIDs without crypto.randomUUID (insecure context)', async () => {
+    /** Ids from separate documents. */
+    const ids = new Set();
+    /** Shared same-origin persistence. */
+    const storage = new Map();
+    /** Browser globals of an insecure context. */
+    const globals = { crypto: { getRandomValues: array => webcrypto.getRandomValues(array) } };
+    for (let index = 0; index < 50; index += 1) {
+        /** Insecure session runtime. */
+        const env = await environment('session.js', { globals, storage });
+        /** New session id. */
+        const { id } = env.exports.createSession();
+        assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+        ids.add(id);
+        /** Reload of the same address. */
+        const reloaded = await environment('session.js', { globals, storage, url: env.window.location.href });
+        assert.equal(reloaded.exports.createSession().id, id);
+    }
+    assert.equal(ids.size, 50);
+});
+
 /** Fake `EventSource` recording every stream the module opens. */
 class FakeEventSource extends EventTarget {
     /** Streams opened during the current test. */
@@ -449,18 +471,50 @@ test('done signal: applies a new signal once, ignores a handled one after resumi
     // A job that finished after the page started, even before it connected, does.
     first.emit('done', { done: true, at: 1000 });
     assert.deepEqual(session.applied.at(-1), { deadline: null, duration: null, done: true });
-    assert.equal(first.closed, true);
+    // The stream stays open, so a later ticket can resume the session.
+    assert.equal(first.closed, false);
 
-    // Resuming reconnects; the server replays the handled signal, which must not stop again.
+    // After resuming, a reconnect replays the handled signal, which must not stop again.
     session.apply({ deadline: null, duration: null, done: false, resumedAt: 3000 });
-    assert.equal(FakeEventSource.opened.length, 2);
-    /** Stream after resuming. */
-    const second = FakeEventSource.opened[1];
-    second.emit('done', { done: true, at: 1000 });
+    first.emit('done', { done: true, at: 1000 });
     assert.equal(session.getSettings().done, false);
-    second.emit('done', { done: true, at: 3500 });
+    first.emit('done', { done: true, at: 3500 });
     assert.equal(session.getSettings().done, true);
-    assert.equal(second.closed, true);
+    assert.equal(FakeEventSource.opened.length, 1);
+});
+
+test('done signal: tickets resume a done session, keep the timer, and are counted', async () => {
+    FakeEventSource.opened = [];
+    /** Done-signal runtime with EventSource. */
+    const env = await environment('done-signal.js', { globals: { EventSource: FakeEventSource } });
+    /** Timer settings that must survive resuming. */
+    const timer = { deadline: 61000, duration: { hours: 0, minutes: 1 }, resumedAt: 1500 };
+    /** Session already stopped by an earlier signal. */
+    const session = fakeSession({ ...timer, done: true });
+    /** Reported states with ticket counts. */
+    const states = [];
+    env.exports.setupDoneSignal(session, (...report) => states.push(report));
+    /** Live stream. */
+    const stream = FakeEventSource.opened[0];
+    stream.dispatchEvent(new Event('open'));
+    // Without tickets (after a reset) a done session stays done.
+    stream.emit('status', { done: false, tickets: [] });
+    assert.equal(session.applied.length, 0);
+
+    stream.emit('status', { done: false, tickets: [{ id: 'a', at: 2000 }] });
+    assert.deepEqual(session.getSettings(), { ...timer, done: false });
+    stream.emit('status', { done: false, tickets: [{ id: 'a', at: 2000 }, { id: 'b', at: 2001 }] });
+    assert.equal(session.applied.length, 1);
+    // Returned before this page handled the ticket (its clock is far ahead): still counts.
+    await env.advance(5000);
+    stream.emit('done', { done: true, at: 2002, tickets: [] });
+    assert.equal(session.getSettings().done, true);
+    stream.emit('status', { done: false, tickets: [{ id: 'c', at: 2003 }] });
+    stream.dispatchEvent(new Event('error'));
+    assert.deepEqual(states, [
+        ['connecting', 0], ['connected', 0], ['connected', 1], ['connected', 2],
+        ['connected', 0], ['connected', 1], ['disconnected', 0]
+    ]);
 });
 
 test('done signal without `at` always counts', async () => {
@@ -501,13 +555,13 @@ test('done signal reports states and replaces a stream the browser closed for go
     assert.equal(FakeEventSource.opened.length, 2);
     FakeEventSource.opened[1].dispatchEvent(new Event('open'));
     assert.equal(states.at(-1), 'connected');
-    // Done while a reconnect is pending cancels it.
+    // A done session keeps listening and reconnecting too.
+    session.apply({ deadline: null, duration: null, done: true });
     FakeEventSource.opened[1].readyState = 2;
     FakeEventSource.opened[1].dispatchEvent(new Event('error'));
-    session.apply({ deadline: null, duration: null, done: true });
-    assert.equal(states.at(-1), 'idle');
+    assert.equal(states.at(-1), 'disconnected');
     await env.advance(10000);
-    assert.equal(FakeEventSource.opened.length, 2);
+    assert.equal(FakeEventSource.opened.length, 3);
 });
 
 test('done signal: no EventSource support means no listening and no errors', async () => {

@@ -7,6 +7,8 @@ import { ensureDependencies, parseArgs, signal, start } from '../lib/cli.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/local-wake-lock', import.meta.url));
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 let server;
 let port;
 const opened = [];
@@ -72,7 +74,7 @@ test('start opens the page once', () => {
 
 test('done reaches live and late subscribers, repeats with a newer at, and resets', { timeout: 5000 }, async () => {
   const live = await openSse();
-  assert.deepEqual(await live.next(), { event: 'status', data: { done: false } });
+  assert.deepEqual(await live.next(), { event: 'status', data: { done: false, tickets: [] } });
   assert.equal((await request('GET', '/done')).status, 204);
   const first = await live.next();
   assert.equal(first.event, 'done');
@@ -87,9 +89,59 @@ test('done reaches live and late subscribers, repeats with a newer at, and reset
   assert.ok((await live.next()).data.at > first.data.at);
 
   assert.equal((await request('GET', '/reset')).status, 204);
-  assert.deepEqual(await live.next(), { event: 'status', data: { done: false } });
+  assert.deepEqual(await live.next(), { event: 'status', data: { done: false, tickets: [] } });
   live.close();
   late.close();
+});
+
+test('done waits until every ticket is returned', { timeout: 5000 }, async () => {
+  const state = async () => JSON.parse((await request('GET', '/status')).body);
+  const live = await openSse();
+  await live.next();
+  const first = await request('GET', '/ticket');
+  assert.equal(first.status, 200);
+  assert.match(first.headers['content-type'], /^text\/plain/);
+  assert.match(first.body, UUID);
+  const second = await request('GET', '/ticket');
+  assert.notEqual(second.body, first.body);
+  assert.deepEqual((await live.next()).data.tickets.map(({ id }) => id), [first.body]);
+  const both = await live.next();
+  assert.equal(both.event, 'status');
+  assert.deepEqual(both.data.tickets.map(({ id }) => id), [first.body, second.body]);
+  assert.ok(both.data.tickets.every(({ at }) => Number.isSafeInteger(at)));
+
+  for (const [path, status, text] of [
+    ['/done', 409, /2 ticket\(s\) not returned/],
+    ['/done?ticket=', 400, /^Empty ticket/],
+    ['/done?ticket=nope', 404, /^Unknown ticket/],
+  ]) {
+    const res = await request('GET', path);
+    assert.equal(res.status, status, path);
+    assert.match(res.body, text, path);
+    assert.deepEqual(await state(), both.data, path);
+  }
+
+  assert.equal((await request('GET', `/done?ticket=${first.body}`)).status, 204);
+  assert.deepEqual((await live.next()).data, { done: false, tickets: [both.data.tickets[1]] });
+  const repeated = await request('GET', `/done?ticket=${first.body}`);
+  assert.equal(repeated.status, 200);
+  assert.match(repeated.body, /already returned or cleared/);
+
+  assert.equal((await request('GET', `/done?ticket=${second.body}`)).status, 204);
+  const done = await live.next();
+  assert.equal(done.event, 'done');
+  assert.deepEqual(done.data.tickets, []);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal((await request('GET', `/done?ticket=${second.body}`)).status, 200);
+  assert.deepEqual(await state(), done.data, 'a repeated return is not a new done signal');
+
+  const third = await request('GET', '/ticket');
+  assert.equal((await state()).done, false);
+  await request('GET', '/reset');
+  assert.deepEqual(await state(), { done: false, tickets: [] });
+  assert.equal((await request('GET', `/done?ticket=${third.body}`)).status, 200);
+  assert.equal((await state()).done, false, 'a cleared ticket does not signal done');
+  live.close();
 });
 
 test('pages, modules and the test page are served; nothing else is', async () => {
@@ -123,6 +175,7 @@ test('Host, method, cross-origin and preload checks', async () => {
   for (const method of ['POST', 'HEAD']) {
     assert.equal((await request(method, '/done')).status, 405, method);
     assert.equal((await request(method, '/reset')).status, 405, method);
+    assert.equal((await request(method, '/ticket')).status, 405, method);
   }
   assert.equal((await request('POST', '/status')).status, 405);
   assert.equal((await request('POST', '/en/')).status, 405);
@@ -133,8 +186,9 @@ test('Host, method, cross-origin and preload checks', async () => {
   ]) {
     assert.equal((await request('GET', '/done', headers)).status, 403, JSON.stringify(headers));
     assert.equal((await request('GET', '/reset', headers)).status, 403, JSON.stringify(headers));
+    assert.equal((await request('GET', '/ticket', headers)).status, 403, JSON.stringify(headers));
   }
-  assert.equal(JSON.parse((await request('GET', '/status')).body).done, false);
+  assert.deepEqual(JSON.parse((await request('GET', '/status')).body), { done: false, tickets: [] });
   assert.equal((await request('GET', '/reset', { Origin: `http://127.0.0.1:${port}` })).status, 204);
   for (const site of ['same-origin', 'none']) {
     assert.equal((await request('GET', '/reset', { 'Sec-Fetch-Site': site })).status, 204, site);
@@ -149,6 +203,25 @@ test('CLI sends done, status and reset to a running server', async () => {
   assert.equal(JSON.parse(await signal('status', port)).done, false);
 });
 
+test('CLI takes and returns tickets, and prints why a return is refused', async () => {
+  const p = String(port);
+  const taken = await runBin('ticket', '--port', p);
+  assert.equal(taken.code, 0);
+  const ticket = taken.out.trim();
+  assert.match(ticket, UUID);
+  for (const [args, message] of [[[], /^error: Not done: 1 ticket/], [[''], /^error: Empty ticket/], [['a&b'], /^error: Unknown ticket/]]) {
+    const res = await runBin('done', ...args, '--port', p);
+    assert.equal(res.code, 1);
+    assert.match(res.err, message);
+  }
+  assert.equal((await runBin('done', ticket, '--port', p)).code, 0);
+  assert.equal(JSON.parse(await signal('status', port)).done, true);
+  const again = await runBin('done', ticket, '--port', p);
+  assert.equal(again.code, 0);
+  assert.match(again.out, /already returned/);
+  await signal('reset', port);
+});
+
 test('CLI failures exit 1 with one readable line', async () => {
   const inUse = await runBin('--port', String(port));
   assert.equal(inUse.code, 1);
@@ -156,7 +229,7 @@ test('CLI failures exit 1 with one readable line', async () => {
   const offline = await runBin('done', '--port', '1');
   assert.equal(offline.code, 1);
   assert.match(offline.err, /^error: cannot reach/);
-  for (const args of [['bogus'], ['--static', 'x'], ['--port'], ['--port', '70000'], ['start', 'x'], ['done', 'a']]) {
+  for (const args of [['bogus'], ['--static', 'x'], ['--port'], ['--port', '70000'], ['start', 'x'], ['reset', 'x'], ['done', 'a', 'b']]) {
     const res = await runBin(...args);
     assert.equal(res.code, 1, args.join(' '));
     assert.match(res.err, /^error: /);
@@ -167,6 +240,7 @@ test('CLI failures exit 1 with one readable line', async () => {
 test('parseArgs defaults', () => {
   assert.deepEqual(parseArgs([]), { command: 'start', port: 8787 });
   assert.deepEqual(parseArgs(['done', '-p', '9000']), { command: 'done', port: 9000 });
+  assert.deepEqual(parseArgs(['done', 'x']), { command: 'done', port: 8787, ticket: 'x' });
 });
 
 test('missing http-server is installed once, and a failed install explains what to run', () => {

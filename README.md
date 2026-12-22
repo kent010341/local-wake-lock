@@ -1,6 +1,6 @@
 # local-wake-lock
 
-Keeps your screen awake from a page on your own machine, and lets the screen sleep again when a local job is done. One command starts a server on `127.0.0.1` and opens the page; the page takes a [screen wake lock](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API) with no further action.
+Keeps your screen awake from a page on your own machine, and lets the screen sleep again when your local jobs are done. One command starts a server on `127.0.0.1` and opens the page; the page takes a [screen wake lock](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API) with no further action.
 
 ## Install
 
@@ -31,11 +31,31 @@ The only runtime dependency is [http-server](https://github.com/http-party/http-
 local-wake-lock                      # start on port 8787 and open the page
 local-wake-lock --port 9000
 npm run build; local-wake-lock done  # let the screen sleep when the job ends
-local-wake-lock status               # {"done":false} or {"done":true,"at":<ms>}
-local-wake-lock reset
+local-wake-lock status               # current state as JSON
+local-wake-lock reset                # clear the done signal and all tickets
 ```
 
-`done`, `reset` and `status` also take `--port`. Without the CLI, or in a prompt for an AI agent: `curl http://127.0.0.1:8787/done`. Opening that address in a browser works too (the browser stays on its current page).
+`ticket`, `done`, `reset` and `status` also take `--port`. Without the CLI: `curl http://127.0.0.1:8787/done`. Opening that address in a browser works too (the browser stays on its current page).
+
+### Several jobs or agents
+
+Each job takes a ticket when it starts and returns it when it ends. The screen can sleep after the last ticket is returned. A page that is still open takes the wake lock again when a new ticket is issued.
+
+```sh
+ticket="$(local-wake-lock ticket)"
+npm run build; local-wake-lock done "${ticket}"
+```
+
+In a prompt for an AI agent:
+
+```text
+Before you start, run `curl -sS http://127.0.0.1:8787/ticket` and remember the ticket it prints.
+When all work is finished, run `curl -sS "http://127.0.0.1:8787/done?ticket=<ticket>"`.
+```
+
+Do not add `-f` to `curl`: it hides the text that explains an error.
+
+Tickets do not expire. If an agent stops without returning its ticket, find it with `local-wake-lock status` (`at` is when it was issued) and return it with `local-wake-lock done <ticket>`. To drop all tickets and let the screen sleep, run `local-wake-lock reset` and then `local-wake-lock done`; `reset` alone does not release the screen. The timer on the page still applies as an upper limit.
 
 ### The page
 
@@ -43,7 +63,7 @@ local-wake-lock reset
 - **Pop-up window**: a small window that keeps its own lock, so the full page can be closed.
 - **Always-on-top window**: the same view in Document Picture-in-Picture, which nothing can cover. Keep the full page open (minimized is fine). The button is disabled in browsers without support; if opening fails, the pop-up opens instead.
 - **Timer**: 1 minute to 168 hours 59 minutes, shared by the full page and its mini window.
-- **Done signal**: only a job that finishes while the page is keeping the screen awake counts. *Keep awake* resumes.
+- **Done signal**: only a signal that arrives while the page is keeping the screen awake counts. *Keep awake* or a new ticket resumes. The bottom of the page shows how many tickets are not returned yet.
 - `?popup` in the URL opens the pop-up on load, if the browser allows it.
 - English and Traditional Chinese: picked from the browser language, switchable at the bottom of the page.
 
@@ -52,14 +72,18 @@ local-wake-lock reset
 | Method | Path | Description |
 |---|---|---|
 | GET | `/events` | SSE: the current state on connect, then changes; `: ping` every 20 seconds |
-| GET | `/status` | `{"done": false}` or `{"done": true, "at": <ms>}` |
-| GET | `/done` | Mark done with a new `at` and broadcast; 204 |
-| GET | `/reset` | Clear and broadcast; 204 |
+| GET | `/status` | `{"done": false, "tickets": [{"id": "<uuid>", "at": <ms>}]}` or `{"done": true, "at": <ms>, "tickets": []}` |
+| GET | `/ticket` | Issue a ticket, clear done and broadcast; 200 with the ticket as plain text |
+| GET | `/done?ticket=<id>` | Return a ticket and broadcast; 204. The last one marks done with a new `at` |
+| GET | `/done` | Mark done with a new `at` and broadcast; 204. 409 while tickets are not returned |
+| GET | `/reset` | Clear done and all tickets, and broadcast; 204 |
 | GET | `/_test` | SSE test page without a wake lock |
 
-No endpoint takes parameters; there is one shared done state. SSE events are `status` (`{"done":false}`) and `done` (`{"done":true,"at":<ms>}`). A new connection first gets the current state, so compare `at` with when you started waiting. State lives in memory only.
+Returning a ticket again, or after a reset, answers 200 and changes nothing. A ticket this server did not issue gets 404 and an empty one 400. All errors explain themselves in plain text.
 
-The server binds `127.0.0.1` only, rejects unknown `Host` headers (DNS rebinding), and rejects `/done` and `/reset` requests that come from other sites (`Origin`, `Sec-Fetch-Site`) or from browser preloading (`Sec-Purpose`).
+SSE events are `status` (not done) and `done`, with the same JSON as `/status`. A new connection first gets the current state, so compare `at` with when you started waiting. State lives in memory only, so a restart drops all tickets.
+
+The server binds `127.0.0.1` only, rejects unknown `Host` headers (DNS rebinding), and rejects `/ticket`, `/done` and `/reset` requests that come from other sites (`Origin`, `Sec-Fetch-Site`) or from browser preloading (`Sec-Purpose`).
 
 ## Known limits
 

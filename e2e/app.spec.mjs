@@ -45,6 +45,44 @@ test('a done signal from the CLI releases the lock; Keep awake resumes', async (
   await expect(status(page)).toHaveText('Job done — screen can sleep');
 });
 
+test('the lock is held until every ticket is returned, and a new ticket takes it again', async ({ page, server }) => {
+  const footer = page.locator('#signal-status');
+  await openPage(page, server);
+  const first = await signal('ticket', server.port);
+  const second = await signal('ticket', server.port);
+  await expect(footer).toHaveText('Done signal: listening, 2 pending');
+  await expect(signal('done', server.port)).rejects.toThrow('2 ticket(s) not returned');
+  await signal('done', server.port, first);
+  await expect(footer).toHaveText('Done signal: listening, 1 pending');
+  await expect(status(page)).toHaveText(ACTIVE);
+  await signal('done', server.port, second);
+  await expect(status(page)).toHaveText('Job done — screen can sleep');
+  await expect(footer).toHaveText('Done signal: listening');
+
+  const third = await signal('ticket', server.port);
+  await expect(status(page)).toHaveText(ACTIVE);
+  await signal('done', server.port, third);
+  await expect(status(page)).toHaveText('Job done — screen can sleep');
+  // Taken and returned at once: the page must still end up released.
+  await signal('done', server.port, await signal('ticket', server.port));
+  await page.waitForTimeout(300);
+  await expect(status(page)).toHaveText('Job done — screen can sleep');
+});
+
+for (const locale of ['en', 'zh']) {
+  test(`the ${locale} page fits a small laptop viewport, also with the timer editor open`, async ({ page, server }) => {
+    await page.setViewportSize({ width: 1280, height: 585 });
+    await page.goto(`${server.url}${locale}/`);
+    await signal('ticket', server.port);
+    await expect(page.locator('#signal-status')).toContainText('1');
+    const overflow = () => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+    expect(await overflow()).toBeLessThanOrEqual(0);
+    await page.locator('#timer-settings summary').click();
+    await expect(page.locator('#schedule-pending')).toBeVisible();
+    expect(await overflow()).toBeLessThanOrEqual(0);
+  });
+}
+
 test('an earlier done state does not stop a fresh page', async ({ page, server }) => {
   await signal('done', server.port);
   await openPage(page, server);
@@ -62,6 +100,14 @@ test('/done works from the address bar and the test page, but not from another s
   expect(await isDone()).toBe(false);
 
   await page.getByRole('button', { name: 'GET /done' }).click();
+  await expect(page.locator('#state')).toHaveText('已完成');
+  await page.getByRole('button', { name: 'GET /reset' }).click();
+  await expect(page.locator('#state')).toHaveText('未完成');
+
+  await page.getByRole('button', { name: '抽號碼' }).click();
+  await expect(page.locator('#tickets')).toHaveText('1');
+  await expect(page.locator('#state')).toHaveText('未完成');
+  await page.getByRole('button', { name: '歸還最後抽的號碼' }).click();
   await expect(page.locator('#state')).toHaveText('已完成');
   await page.getByRole('button', { name: 'GET /reset' }).click();
   await expect(page.locator('#state')).toHaveText('未完成');
@@ -109,6 +155,8 @@ test('pop-up window shares the timer, survives the full page, and still gets the
   await page.close();
   await signal('done', server.port);
   await expect(status(popup)).toHaveText('Job done — screen can sleep');
+  await signal('ticket', server.port);
+  await expect(status(popup)).toHaveText(ACTIVE);
 });
 
 test('always-on-top window opens and replaces the pop-up', async ({ page, server }) => {

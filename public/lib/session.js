@@ -24,6 +24,22 @@ function isSettings(value) {
 }
 
 /**
+ * `crypto.randomUUID` exists only in secure contexts; `crypto.getRandomValues` exists everywhere.
+ * @returns {string} Random version 4 UUID.
+ */
+function createUuid() {
+    if (typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+    }
+    /** Random bytes with the version and variant bits set. */
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = bytes[6] & 0x0f | 0x40;
+    bytes[8] = bytes[8] & 0x3f | 0x80;
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+        .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+}
+
+/**
  * Join a URL-scoped session, retaining settings across reloads and opener closure.
  * @returns {{id: string, getSettings: Function, apply: Function, subscribe: Function}} Session operations.
  */
@@ -34,7 +50,7 @@ export function createSession() {
     const requestedId = url.searchParams.get('session');
     /** Unique identity isolates unrelated full-page tabs. */
     const id = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestedId ?? '')
-        ? requestedId : crypto.randomUUID();
+        ? requestedId : createUuid();
     /** Session-specific persistent storage key. */
     const key = 'wake-lock:session:' + id;
     /** Consumers subscribed to applied settings. */

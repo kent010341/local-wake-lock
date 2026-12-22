@@ -6,7 +6,7 @@ const CLOSED = 2;
 const RECONNECT_MS = 5000;
 
 /**
- * Listen for the local done signal whenever the session is not already done.
+ * Listen for the local done signal, also while the session is done.
  * A signal sets `done` in the shared session, which stops the lock in every window. Only a job
  * that finished while this page was keeping the screen awake counts: the signal's `at` must not
  * be earlier than when this document started listening or the session last resumed
@@ -14,39 +14,36 @@ const RECONNECT_MS = 5000;
  * replaying a signal already resumed from, does not stop a fresh page; a job that finished
  * while the page was loading or disconnected still does. A signal without `at` always counts.
  * The server runs on this machine, so both sides share one clock.
- * The connection state is only reported: `idle` (session done, or no EventSource),
- * `connecting`, `connected`, or `disconnected` (retrying).
+ * While tickets are out, a done session resumes by itself. That keeps `resumedAt` unchanged: the
+ * ticket may already have been returned by the time this runs, and that done signal must count.
+ * The connection state is only reported: `idle` (no EventSource), `connecting`, `connected`, or
+ * `disconnected` (retrying).
  * @param {{getSettings: Function, apply: Function, subscribe: Function}} session Shared session.
- * @param {Function} [onState] Called with the connection state whenever it changes.
+ * @param {Function} [onState] Called with the connection state and the number of tickets not
+ *   returned yet (0 unless connected) whenever either changes.
  */
 export function setupDoneSignal(session, onState = () => {}) {
-    /** Open event stream. */
-    let source = null;
-    /** Pending replacement of a stream the browser closed. */
-    let reconnectTimer = null;
     /** Last reported connection state. */
     let state = null;
+    /** Last reported number of tickets not returned yet. */
+    let waiting = 0;
     /** When this document started keeping the screen awake and listening. */
     const startedAt = Date.now();
 
-    /** @param {string} next Connection state to report. */
-    function report(next) {
-        if (next !== state) {
+    /**
+     * @param {string} next Connection state to report.
+     * @param {number} [count] Tickets not returned yet.
+     */
+    function report(next, count = 0) {
+        if (next !== state || count !== waiting) {
             state = next;
-            onState(next);
+            waiting = count;
+            onState(next, count);
         }
     }
 
-    /** Close the stream and cancel a pending reconnect. */
-    function close() {
-        window.clearTimeout(reconnectTimer);
-        reconnectTimer = null;
-        source?.close();
-        source = null;
-    }
-
     /**
-     * Apply a done signal once.
+     * Apply a done signal once, or resume a done session while tickets are out.
      * @param {MessageEvent} event `done` or `status` event.
      */
     function onMessage(event) {
@@ -57,7 +54,15 @@ export function setupDoneSignal(session, onState = () => {}) {
         } catch {
             return;
         }
+        /** Tickets not returned yet. */
+        const count = Array.isArray(data?.tickets) ? data.tickets.length : 0;
+        report('connected', count);
         if (data?.done !== true) {
+            /** Settings that a new ticket may resume. */
+            const stopped = session.getSettings();
+            if (count > 0 && stopped.done === true) {
+                session.apply({ ...stopped, done: false });
+            }
             return;
         }
         /** When the job finished, if the server says. */
@@ -74,37 +79,24 @@ export function setupDoneSignal(session, onState = () => {}) {
 
     /** Open a new stream. */
     function connect() {
-        reconnectTimer = null;
         /** Stream owned by this connection attempt. */
-        const own = new EventSource(EVENTS_PATH);
-        source = own;
-        own.addEventListener('open', () => {
-            if (source === own) {
-                report('connected');
-            }
-        });
-        own.addEventListener('done', onMessage);
-        own.addEventListener('status', onMessage);
-        own.addEventListener('error', () => {
-            if (source !== own) {
-                return;
-            }
+        const source = new EventSource(EVENTS_PATH);
+        source.addEventListener('open', () => report('connected'));
+        source.addEventListener('done', onMessage);
+        source.addEventListener('status', onMessage);
+        source.addEventListener('error', () => {
             report('disconnected');
             // Otherwise the browser is already reconnecting this stream.
-            if (own.readyState === CLOSED) {
-                source = null;
-                reconnectTimer = window.setTimeout(connect, RECONNECT_MS);
+            if (source.readyState === CLOSED) {
+                window.setTimeout(connect, RECONNECT_MS);
             }
         });
     }
 
-    session.subscribe(settings => {
-        if (settings.done === true || typeof EventSource !== 'function') {
-            close();
-            report('idle');
-        } else if (!source && reconnectTimer === null) {
-            report('connecting');
-            connect();
-        }
-    });
+    if (typeof EventSource !== 'function') {
+        report('idle');
+        return;
+    }
+    report('connecting');
+    connect();
 }
