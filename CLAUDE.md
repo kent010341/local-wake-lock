@@ -17,7 +17,7 @@ One local server that serves a screen wake lock page and a "job done" signal API
 
 ## Structure
 
-- `bin/local-wake-lock` - extensionless Node entry (POSIX, Git Bash, npm link). CommonJS, because `package.json` must not set `"type": "module"` (older Node could not even print the version error). `bin/local-wake-lock.cmd` calls it for cmd / PowerShell and double-click; it pauses only when a start without arguments fails, so agents never hang on it.
+- `bin/local-wake-lock` - extensionless Node entry (POSIX, Git Bash, npm link). CommonJS, because `package.json` must not set `"type": "module"` (older Node could not even print the version error). `bin/local-wake-lock.cmd` calls it for cmd / PowerShell and double-click; it pauses only when a start without arguments fails, so agents never hang on it. It looks for Node itself when PATH lacks it: Explorer may pass `%NVM_SYMLINK%` unexpanded, so test it by opening it with `explorer.exe`, not from a terminal.
 - `lib/cli.mjs` - arguments, Node version check, dependency check and one-time `npm ci --omit=dev`, browser opening, `ticket|done|reset|status` client. Static imports must be Node built-ins only.
 - `lib/server.mjs` - `createServer()`: Host and cross-site checks, API, SSE; everything else is handed to http-server's request listener. SSE must not go through http-server's middleware.
 - `lib/test-page.html` - page served at `/_test`.
