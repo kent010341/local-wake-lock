@@ -72,10 +72,10 @@ test('start opens the page once', () => {
   assert.deepEqual(opened, [server.url]);
 });
 
-test('done reaches live and late subscribers, repeats with a newer at, and resets', { timeout: 5000 }, async () => {
+test('reset reaches live and late subscribers as done, and repeats with a newer at', { timeout: 5000 }, async () => {
   const live = await openSse();
   assert.deepEqual(await live.next(), { event: 'status', data: { done: false, tickets: [] } });
-  assert.equal((await request('GET', '/done')).status, 204);
+  assert.equal((await request('GET', '/reset')).status, 204);
   const first = await live.next();
   assert.equal(first.event, 'done');
   assert.ok(Number.isSafeInteger(first.data.at));
@@ -85,11 +85,8 @@ test('done reaches live and late subscribers, repeats with a newer at, and reset
   assert.deepEqual(JSON.parse((await request('GET', '/status')).body), first.data);
 
   await new Promise((resolve) => setTimeout(resolve, 5));
-  await request('GET', '/done');
+  await request('GET', '/reset');
   assert.ok((await live.next()).data.at > first.data.at);
-
-  assert.equal((await request('GET', '/reset')).status, 204);
-  assert.deepEqual(await live.next(), { event: 'status', data: { done: false, tickets: [] } });
   live.close();
   late.close();
 });
@@ -111,8 +108,8 @@ test('done waits until every ticket is returned', { timeout: 5000 }, async () =>
   assert.ok(both.data.tickets.every(({ at }) => Number.isSafeInteger(at)));
 
   for (const [path, status, text] of [
-    ['/done', 409, /2 ticket\(s\) not returned/],
-    ['/done?ticket=', 400, /^Empty ticket/],
+    ['/done', 400, /^Ticket required/],
+    ['/done?ticket=', 400, /^Ticket required/],
     ['/done?ticket=nope', 404, /^Unknown ticket/],
   ]) {
     const res = await request('GET', path);
@@ -135,12 +132,17 @@ test('done waits until every ticket is returned', { timeout: 5000 }, async () =>
   assert.equal((await request('GET', `/done?ticket=${second.body}`)).status, 200);
   assert.deepEqual(await state(), done.data, 'a repeated return is not a new done signal');
 
+  assert.equal((await request('GET', '/done')).status, 400, 'also without tickets out');
+  assert.deepEqual(await state(), done.data);
+
   const third = await request('GET', '/ticket');
   assert.equal((await state()).done, false);
   await request('GET', '/reset');
-  assert.deepEqual(await state(), { done: false, tickets: [] });
+  const cleared = await state();
+  assert.equal(cleared.done, true);
+  assert.deepEqual(cleared.tickets, []);
   assert.equal((await request('GET', `/done?ticket=${third.body}`)).status, 200);
-  assert.equal((await state()).done, false, 'a cleared ticket does not signal done');
+  assert.deepEqual(await state(), cleared, 'a cleared ticket is not a new done signal');
   live.close();
 });
 
@@ -170,6 +172,7 @@ test('pages, modules and the test page are served; nothing else is', async () =>
 });
 
 test('Host, method, cross-origin and preload checks', async () => {
+  const { body: before } = await request('GET', '/status');
   assert.equal((await request('GET', '/status', { Host: `evil.example:${port}` })).status, 403);
   assert.equal((await request('GET', '/status', { Host: `localhost:${port}` })).status, 200);
   for (const method of ['POST', 'HEAD']) {
@@ -188,7 +191,7 @@ test('Host, method, cross-origin and preload checks', async () => {
     assert.equal((await request('GET', '/reset', headers)).status, 403, JSON.stringify(headers));
     assert.equal((await request('GET', '/ticket', headers)).status, 403, JSON.stringify(headers));
   }
-  assert.deepEqual(JSON.parse((await request('GET', '/status')).body), { done: false, tickets: [] });
+  assert.equal((await request('GET', '/status')).body, before);
   assert.equal((await request('GET', '/reset', { Origin: `http://127.0.0.1:${port}` })).status, 204);
   for (const site of ['same-origin', 'none']) {
     assert.equal((await request('GET', '/reset', { 'Sec-Fetch-Site': site })).status, 204, site);
@@ -217,21 +220,13 @@ test('/ticket/<id> tells whether a ticket is still out, without changing state',
   assert.equal((await request('POST', `/ticket/${returned}`)).status, 405);
 });
 
-test('CLI sends done, status and reset to a running server', async () => {
-  const p = String(port);
-  assert.equal((await runBin('done', '--port', p)).code, 0);
-  assert.equal(JSON.parse((await runBin('status', '--port', p)).out).done, true);
-  assert.equal((await runBin('reset', '--port', p)).code, 0);
-  assert.equal(JSON.parse(await signal('status', port)).done, false);
-});
-
 test('CLI takes and returns tickets, and prints why a return is refused', async () => {
   const p = String(port);
   const taken = await runBin('ticket', '--port', p);
   assert.equal(taken.code, 0);
   const ticket = taken.out.trim();
   assert.match(ticket, UUID);
-  for (const [args, message] of [[[], /^error: Not done: 1 ticket/], [[''], /^error: Empty ticket/], [['a&b'], /^error: Unknown ticket/]]) {
+  for (const [args, message] of [[[], /^error: Ticket required/], [[''], /^error: Ticket required/], [['a&b'], /^error: Unknown ticket/]]) {
     const res = await runBin('done', ...args, '--port', p);
     assert.equal(res.code, 1);
     assert.match(res.err, message);
@@ -241,7 +236,11 @@ test('CLI takes and returns tickets, and prints why a return is refused', async 
   const again = await runBin('done', ticket, '--port', p);
   assert.equal(again.code, 0);
   assert.match(again.out, /already returned/);
-  await signal('reset', port);
+
+  await signal('ticket', port);
+  assert.equal((await runBin('reset', '--port', p)).code, 0);
+  const status = await runBin('status', '--port', p);
+  assert.equal(JSON.parse(status.out).done, true);
 });
 
 test('CLI failures exit 1 with one readable line', async () => {

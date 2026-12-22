@@ -497,7 +497,7 @@ test('done signal: tickets resume a done session, keep the timer, and are counte
     /** Live stream. */
     const stream = FakeEventSource.opened[0];
     stream.dispatchEvent(new Event('open'));
-    // Without tickets (after a reset) a done session stays done.
+    // Without tickets (after a server restart) a done session stays done.
     stream.emit('status', { done: false, tickets: [] });
     assert.equal(session.applied.length, 0);
 

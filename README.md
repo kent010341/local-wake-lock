@@ -30,16 +30,17 @@ The only runtime dependency is [http-server](https://github.com/http-party/http-
 ```sh
 local-wake-lock                      # start on port 8787 and open the page
 local-wake-lock --port 9000
-npm run build; local-wake-lock done  # let the screen sleep when the job ends
+local-wake-lock ticket               # take a ticket when a job starts
+local-wake-lock done <ticket>        # return it when the job ends
 local-wake-lock status               # current state as JSON
-local-wake-lock reset                # clear the done signal and all tickets
+local-wake-lock reset                # clear all tickets and let the screen sleep now
 ```
 
-`ticket`, `done`, `reset` and `status` also take `--port`. Without the CLI: `curl http://127.0.0.1:8787/done`. Opening that address in a browser works too (the browser stays on its current page).
+`ticket`, `done`, `reset` and `status` also take `--port`.
 
-### Several jobs or agents
+### Tickets
 
-Each job takes a ticket when it starts and returns it when it ends. The screen can sleep after the last ticket is returned. A page that is still open takes the wake lock again when a new ticket is issued.
+Each job or agent takes a ticket when it starts and returns it when it ends, also when it is the only one: a job without a ticket is not waited for. The screen can sleep after the last ticket is returned. A page that is still open takes the wake lock again when a new ticket is issued.
 
 ```sh
 ticket="$(local-wake-lock ticket)"
@@ -55,7 +56,7 @@ When all work is finished, run `curl -sS "http://127.0.0.1:8787/done?ticket=<tic
 
 Do not add `-f` to `curl`: it hides the text that explains an error.
 
-Tickets do not expire. If an agent stops without returning its ticket, find it with `local-wake-lock status` (`at` is when it was issued) and return it with `local-wake-lock done <ticket>`. To drop all tickets and let the screen sleep, run `local-wake-lock reset` and then `local-wake-lock done`; `reset` alone does not release the screen. The timer on the page still applies as an upper limit.
+Tickets do not expire. If an agent stops without returning its ticket, find it with `local-wake-lock status` (`at` is when it was issued) and return it with `local-wake-lock done <ticket>`. To drop all tickets and let the screen sleep, run `local-wake-lock reset`; do not put that in an agent's prompt, because it also drops the tickets of others. The timer on the page still applies as an upper limit.
 
 ### The page
 
@@ -76,11 +77,10 @@ Tickets do not expire. If an agent stops without returning its ticket, find it w
 | GET | `/ticket` | Issue a ticket, clear done and broadcast; 200 with the ticket as plain text |
 | GET | `/ticket/<id>` | Check a ticket without changing anything: 200 if it is not returned yet; 404 if it is returned, cleared or unknown (the text says which) |
 | GET | `/done?ticket=<id>` | Return a ticket and broadcast; 204. The last one marks done with a new `at` |
-| GET | `/done` | Mark done with a new `at` and broadcast; 204. 409 while tickets are not returned |
-| GET | `/reset` | Clear done and all tickets, and broadcast; 204 |
+| GET | `/reset` | Clear all tickets, mark done with a new `at` and broadcast; 204 |
 | GET | `/_test` | SSE test page without a wake lock |
 
-Returning a ticket again, or after a reset, answers 200 and changes nothing. A ticket this server did not issue gets 404 and an empty one 400. All errors explain themselves in plain text.
+Returning a ticket again, or after a reset, answers 200 and changes nothing. A ticket this server did not issue gets 404, and a missing or empty one 400. All errors explain themselves in plain text.
 
 SSE events are `status` (not done) and `done`, with the same JSON as `/status`. A new connection first gets the current state, so compare `at` with when you started waiting. State lives in memory only, so a restart drops all tickets.
 
