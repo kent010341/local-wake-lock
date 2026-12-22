@@ -243,8 +243,19 @@ test('CLI takes and returns tickets, and prints why a return is refused', async 
   assert.equal(JSON.parse(status.out).done, true);
 });
 
+test('starting again while running only opens the page', async () => {
+  const urls = [];
+  const second = await start(port, { open: (url) => urls.push(url) });
+  assert.deepEqual(urls, [server.url]);
+  await second.close();
+  assert.equal((await request('GET', '/status')).status, 200, 'the running server is not affected');
+});
+
 test('CLI failures exit 1 with one readable line', async () => {
-  const inUse = await runBin('--port', String(port));
+  const other = http.createServer((req, res) => res.end('{}'));
+  await new Promise((resolve) => other.listen(0, '127.0.0.1', resolve));
+  const inUse = await runBin('--port', String(other.address().port));
+  other.close();
   assert.equal(inUse.code, 1);
   assert.match(inUse.err, /already in use/);
   const offline = await runBin('done', '--port', '1');

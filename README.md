@@ -36,7 +36,7 @@ local-wake-lock status               # current state as JSON
 local-wake-lock reset                # clear all tickets and let the screen sleep now
 ```
 
-`ticket`, `done`, `reset` and `status` also take `--port`.
+`ticket`, `done`, `reset` and `status` also take `--port`. On Windows you can also double-click `bin\local-wake-lock.cmd`; closing its window stops the server. Starting it again while it is running only opens the page.
 
 ### Tickets
 
