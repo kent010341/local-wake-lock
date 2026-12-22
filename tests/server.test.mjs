@@ -195,6 +195,28 @@ test('Host, method, cross-origin and preload checks', async () => {
   }
 });
 
+test('/ticket/<id> tells whether a ticket is still out, without changing state', async () => {
+  const check = async (id, status, text) => {
+    const before = (await request('GET', '/status')).body;
+    const res = await request('GET', `/ticket/${id}`);
+    assert.equal(res.status, status, id);
+    assert.match(res.body, text);
+    assert.equal((await request('HEAD', `/ticket/${id}`)).status, status, id);
+    assert.equal((await request('GET', '/status')).body, before);
+  };
+  const { body: returned } = await request('GET', '/ticket');
+  const { body: cleared } = await request('GET', '/ticket');
+  await check(returned, 200, /not returned yet/);
+  await request('GET', `/done?ticket=${returned}`);
+  await check(returned, 404, /already returned or cleared/);
+  await check(cleared, 200, /not returned yet/);
+  await request('GET', '/reset');
+  await check(cleared, 404, /already returned or cleared/);
+  await check('nope', 404, /^Unknown ticket/);
+  await check('', 400, /^Empty ticket/);
+  assert.equal((await request('POST', `/ticket/${returned}`)).status, 405);
+});
+
 test('CLI sends done, status and reset to a running server', async () => {
   const p = String(port);
   assert.equal((await runBin('done', '--port', p)).code, 0);

@@ -74,6 +74,7 @@ Tickets do not expire. If an agent stops without returning its ticket, find it w
 | GET | `/events` | SSE: the current state on connect, then changes; `: ping` every 20 seconds |
 | GET | `/status` | `{"done": false, "tickets": [{"id": "<uuid>", "at": <ms>}]}` or `{"done": true, "at": <ms>, "tickets": []}` |
 | GET | `/ticket` | Issue a ticket, clear done and broadcast; 200 with the ticket as plain text |
+| GET | `/ticket/<id>` | Check a ticket without changing anything: 200 if it is not returned yet; 404 if it is returned, cleared or unknown (the text says which) |
 | GET | `/done?ticket=<id>` | Return a ticket and broadcast; 204. The last one marks done with a new `at` |
 | GET | `/done` | Mark done with a new `at` and broadcast; 204. 409 while tickets are not returned |
 | GET | `/reset` | Clear done and all tickets, and broadcast; 204 |

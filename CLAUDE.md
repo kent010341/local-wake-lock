@@ -31,9 +31,10 @@ One local server that serves a screen wake lock page and a "job done" signal API
 
 ## Endpoints
 
-`GET /events`, `GET /status`, `GET /ticket`, `GET /done[?ticket=<id>]`, `GET /reset`, `GET /_test`. There is one done state, because the machine has one screen to keep awake; `ticket` is the only parameter. Tickets let several agents share it: done is set when the last one is returned.
+`GET /events`, `GET /status`, `GET /ticket`, `GET /ticket/<id>`, `GET /done[?ticket=<id>]`, `GET /reset`, `GET /_test`. There is one done state, because the machine has one screen to keep awake; a ticket id is the only parameter. Tickets let several agents share it: done is set when the last one is returned.
 
 - Tickets never expire; a person returns a lost one, or uses `/reset` then `/done`. `/reset` alone does not release the screen.
+- `/ticket/<id>` only checks: 200 while not returned, else 404. The id is in the path so that a forgotten parameter cannot issue a new ticket.
 - `/done` without a ticket is 409 while tickets are out. A returned or cleared ticket is 200 (safe to retry), a never-issued one 404 (a typo must not look like success, or the real ticket keeps the screen awake), an empty one 400 (unset shell variable).
 
 `/ticket`, `/done` and `/reset` are GET so they are easy to call and to put in a prompt; cross-site and preload requests are rejected by `Origin`, `Sec-Fetch-Site` and `Sec-Purpose`.
