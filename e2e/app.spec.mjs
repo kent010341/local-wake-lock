@@ -185,6 +185,23 @@ test('always-on-top window opens and replaces the pop-up', async ({ page, server
   await expect(page.locator('#pip-hint')).toBeHidden();
 });
 
+test('the diagnostic log records requests and mini windows, and survives a reload', async ({ page, server }) => {
+  await openPage(page, server);
+  const [popup] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.getByRole('button', { name: 'Pop-up window' }).click(),
+  ]);
+  await expect(status(popup)).toHaveText(ACTIVE);
+  await page.reload();
+  await expect(status(page)).toHaveText(ACTIVE);
+  const log = await page.evaluate(() => window.wakeLockLog());
+  expect(log.match(/^== .*:full:/gm)).toHaveLength(2);
+  expect(log).toMatch(/^== .*:popup:/m);
+  expect(log).toMatch(/request #1 ok \[visible/);
+  expect(log).toContain('mini window popup');
+  expect(log).toContain('state active');
+});
+
 test('without Picture-in-Picture the button is disabled and says why', async ({ page, server }) => {
   await page.addInitScript(() => delete window.documentPictureInPicture);
   await openPage(page, server);

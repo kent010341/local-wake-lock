@@ -27,7 +27,7 @@ One local server that serves a screen wake lock page and a "job done" signal API
   - `index.html`, `mini.html` - redirect to `./<locale>/`, keeping query and hash.
   - `en/`, `zh/` - locale copies of the full page and the mini page (280x240). Same structure and ids (tested).
   - `script.js`, `styles.css` (full page), `mini.js`, `mini.css` (mini page) - shared by both locales.
-  - `lib/` (import map alias `@wake-lock/`): `wake-controller.js` (per-document lock, 1s retry, deadline), `session.js` (settings shared across windows), `status-view.js` (icon and status text), `window-navigation.js` (pop-up, Picture-in-Picture, return link), `done-signal.js` (`/events` listener), `i18n.js`.
+  - `lib/` (import map alias `@wake-lock/`): `wake-controller.js` (per-document lock, 1s retry, deadline), `session.js` (settings shared across windows), `status-view.js` (icon and status text), `window-navigation.js` (pop-up, Picture-in-Picture, return link), `done-signal.js` (`/events` listener), `i18n.js`, `diagnostics.js` (observes only; `wakeLockLog()` in the browser console returns the visibility and lock request log, kept to trace a full page stuck at "paused").
   - `assets/icons/` - Lucide SVGs with their license text.
 - `tests/behavior.test.mjs` - browser modules in mocked `vm` contexts; a module loaded there cannot import other modules. `tests/server.test.mjs` - server and CLI. `tests/take-ticket.test.mjs` - the skill's script. `e2e/app.spec.mjs` - one server per test.
 

@@ -4,7 +4,10 @@ import { renderStatus } from '@wake-lock/status-view.js';
 import { isPipMini, setupFullPageLink } from '@wake-lock/window-navigation.js';
 import { t } from '@wake-lock/i18n.js';
 import { setupDoneSignal } from '@wake-lock/done-signal.js';
+import { setupDiagnostics } from '@wake-lock/diagnostics.js';
 
+/** Records an event in the diagnostic log. */
+const record = setupDiagnostics(isPipMini(window.location.href) ? 'pip' : 'popup');
 /** Shared applied settings retained independently of the opener. */
 const session = createSession();
 /** Latest applied absolute deadline. */
@@ -14,7 +17,10 @@ let done = false;
 /** Read-only remaining-time summary. */
 const summary = document.getElementById('schedule-info');
 /** Document-local acquisition controller. */
-const controller = createWakeController(renderStatus, updateSummary,
+const controller = createWakeController(state => {
+    record('state ' + state);
+    renderStatus(state);
+}, updateSummary,
     { visible: t('title.visible'), hidden: t('title.hidden') });
 
 /** Show remaining time without extending the shared deadline. */

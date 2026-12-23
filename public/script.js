@@ -4,6 +4,7 @@ import { renderStatus } from '@wake-lock/status-view.js';
 import { setupMiniButtons } from '@wake-lock/window-navigation.js';
 import { setupLanguageSwitch, t } from '@wake-lock/i18n.js';
 import { setupDoneSignal } from '@wake-lock/done-signal.js';
+import { setupDiagnostics } from '@wake-lock/diagnostics.js';
 
 /** Collapsible timer editor. */
 const timerSettings = document.getElementById('timer-settings');
@@ -30,6 +31,8 @@ const errorNotice = document.getElementById('schedule-error');
 /** Validation error explanation. */
 const errorText = document.getElementById('error-text');
 
+/** Records an event in the diagnostic log. */
+const record = setupDiagnostics('full');
 /** Shared session settings. */
 const session = createSession();
 /** Applied absolute deadline. */
@@ -63,6 +66,7 @@ function applyTimer(deadline, duration) {
 /** Controller for this document's actual lock. */
 const controller = createWakeController(state => {
     wakeState = state;
+    record('state ' + state);
     showStatus();
 }, () => {
     updateScheduleSummary();
@@ -223,6 +227,7 @@ session.subscribe(settings => {
 });
 setupMiniButtons(session, kind => {
     miniKind = kind;
+    record('mini window ' + (kind ?? 'none'));
     showStatus();
 });
 setupLanguageSwitch();
