@@ -57,6 +57,13 @@ async function openSse(path = '/events') {
   };
 }
 
+/** The state in /status, without the listener count that SSE events do not have. */
+async function getState() {
+  const { listeners, ...state } = JSON.parse((await request('GET', '/status')).body);
+  assert.ok(Number.isSafeInteger(listeners));
+  return state;
+}
+
 function runBin(...args) {
   return new Promise((resolve) => {
     const proc = spawn(process.execPath, [BIN, ...args]);
@@ -82,7 +89,7 @@ test('reset reaches live and late subscribers as done, and repeats with a newer 
 
   const late = await openSse();
   assert.deepEqual(await late.next(), first);
-  assert.deepEqual(JSON.parse((await request('GET', '/status')).body), first.data);
+  assert.deepEqual(await getState(), first.data);
 
   await new Promise((resolve) => setTimeout(resolve, 5));
   await request('GET', '/reset');
@@ -92,7 +99,7 @@ test('reset reaches live and late subscribers as done, and repeats with a newer 
 });
 
 test('done waits until every ticket is returned', { timeout: 5000 }, async () => {
-  const state = async () => JSON.parse((await request('GET', '/status')).body);
+  const state = getState;
   const live = await openSse();
   await live.next();
   const first = await request('GET', '/ticket');
@@ -146,6 +153,19 @@ test('done waits until every ticket is returned', { timeout: 5000 }, async () =>
   live.close();
 });
 
+test('/status counts open /events streams', { timeout: 5000 }, async () => {
+  const listeners = async () => JSON.parse((await request('GET', '/status')).body).listeners;
+  const until = async (count) => {
+    while ((await listeners()) !== count) await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  await until(0);
+  const live = await openSse();
+  await live.next();
+  assert.equal(await listeners(), 1);
+  live.close();
+  await until(0);
+});
+
 test('pages, modules and the test page are served; nothing else is', async () => {
   const types = {
     '/': 'text/html', '/en/': 'text/html', '/zh/mini.html': 'text/html', '/script.js': 'javascript',
@@ -172,7 +192,7 @@ test('pages, modules and the test page are served; nothing else is', async () =>
 });
 
 test('Host, method, cross-origin and preload checks', async () => {
-  const { body: before } = await request('GET', '/status');
+  const before = await getState();
   assert.equal((await request('GET', '/status', { Host: `evil.example:${port}` })).status, 403);
   assert.equal((await request('GET', '/status', { Host: `localhost:${port}` })).status, 200);
   for (const method of ['POST', 'HEAD']) {
@@ -191,7 +211,7 @@ test('Host, method, cross-origin and preload checks', async () => {
     assert.equal((await request('GET', '/reset', headers)).status, 403, JSON.stringify(headers));
     assert.equal((await request('GET', '/ticket', headers)).status, 403, JSON.stringify(headers));
   }
-  assert.equal((await request('GET', '/status')).body, before);
+  assert.deepEqual(await getState(), before);
   assert.equal((await request('GET', '/reset', { Origin: `http://127.0.0.1:${port}` })).status, 204);
   for (const site of ['same-origin', 'none']) {
     assert.equal((await request('GET', '/reset', { 'Sec-Fetch-Site': site })).status, 204, site);
@@ -200,12 +220,12 @@ test('Host, method, cross-origin and preload checks', async () => {
 
 test('/ticket/<id> tells whether a ticket is still out, without changing state', async () => {
   const check = async (id, status, text) => {
-    const before = (await request('GET', '/status')).body;
+    const before = await getState();
     const res = await request('GET', `/ticket/${id}`);
     assert.equal(res.status, status, id);
     assert.match(res.body, text);
     assert.equal((await request('HEAD', `/ticket/${id}`)).status, status, id);
-    assert.equal((await request('GET', '/status')).body, before);
+    assert.deepEqual(await getState(), before);
   };
   const { body: returned } = await request('GET', '/ticket');
   const { body: cleared } = await request('GET', '/ticket');

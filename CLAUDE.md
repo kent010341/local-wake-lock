@@ -20,6 +20,8 @@ One local server that serves a screen wake lock page and a "job done" signal API
 - `bin/local-wake-lock` - extensionless Node entry (POSIX, Git Bash, npm link). CommonJS, because `package.json` must not set `"type": "module"` (older Node could not even print the version error). `bin/local-wake-lock.cmd` calls it for cmd / PowerShell and double-click; it pauses only when a start without arguments fails, so agents never hang on it. It looks for Node itself when PATH lacks it: Explorer may pass `%NVM_SYMLINK%` unexpanded, so test it by opening it with `explorer.exe`, not from a terminal.
 - `lib/cli.mjs` - arguments, Node version check, dependency check and one-time `npm ci --omit=dev`, browser opening, `ticket|done|reset|status` client. Static imports must be Node built-ins only.
 - `lib/server.mjs` - `createServer()`: Host and cross-site checks, API, SSE; everything else is handed to http-server's request listener. SSE must not go through http-server's middleware.
+- `lib/take-ticket.mjs` - `takeTicket()` for the skill: starts the server in the background or opens the page when needed. Node built-ins only.
+- `skills/wake-lock-ticket/` - Claude Code skill, linked (not copied) into the personal skills directory. `scripts/ticket.mjs take|return` is a thin entry.
 - `lib/test-page.html` - page served at `/_test`.
 - `public/` - everything the browser may fetch.
   - `index.html`, `mini.html` - redirect to `./<locale>/`, keeping query and hash.
@@ -27,7 +29,7 @@ One local server that serves a screen wake lock page and a "job done" signal API
   - `script.js`, `styles.css` (full page), `mini.js`, `mini.css` (mini page) - shared by both locales.
   - `lib/` (import map alias `@wake-lock/`): `wake-controller.js` (per-document lock, 1s retry, deadline), `session.js` (settings shared across windows), `status-view.js` (icon and status text), `window-navigation.js` (pop-up, Picture-in-Picture, return link), `done-signal.js` (`/events` listener), `i18n.js`.
   - `assets/icons/` - Lucide SVGs with their license text.
-- `tests/behavior.test.mjs` - browser modules in mocked `vm` contexts; a module loaded there cannot import other modules. `tests/server.test.mjs` - server and CLI. `e2e/app.spec.mjs` - one server per test.
+- `tests/behavior.test.mjs` - browser modules in mocked `vm` contexts; a module loaded there cannot import other modules. `tests/server.test.mjs` - server and CLI. `tests/take-ticket.test.mjs` - the skill's script. `e2e/app.spec.mjs` - one server per test.
 
 ## Endpoints
 
@@ -50,6 +52,15 @@ One local server that serves a screen wake lock page and a "job done" signal API
 - Pages keep listening while done. A `status` with tickets resumes a done session but must not touch `resumedAt`: the ticket may already be returned, and that done signal would be ignored as too old. The timer is kept.
 - The browser reconnects `/events` after network errors; a stream it closes for good is replaced after 5s. A lost server never affects the wake lock.
 - `crypto.randomUUID` needs a secure context, so `session.js` falls back to `crypto.getRandomValues`. Tickets come from Node and need no fallback.
+
+## Skill notes
+
+- The user is usually away for a long time, so a message alone does not help: a server that is not running is started, not just reported. `/ticket` is tried first; only `ECONNREFUSED` starts one.
+- A ticket without an open page keeps nothing awake, and a background server easily outlives its page. `/status` has `listeners` so that `takeTicket()` can open one. It is not in SSE events, which only carry state.
+- Node resolves the script's real path, so relative imports reach this project through the link without `PATH`. A copied skill or a plugin cache would lose that.
+- The skill uses its script, not `curl`: in Windows PowerShell 5.1 `curl` is an alias of `Invoke-WebRequest`.
+- `SKILL.md` must keep saying what returning a ticket means (the computer may sleep), or agents return it after a single step. Keep all rules in that file: it is loaded in full when the skill is called, other files are not.
+- Waiting for the user: return the ticket by default, keep it with `--remote`. Stacked skills all receive the same arguments.
 
 ## i18n
 
