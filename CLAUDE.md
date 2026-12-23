@@ -60,6 +60,7 @@ One local server that serves a screen wake lock page and a "job done" signal API
 - Node resolves the script's real path, so relative imports reach this project through the link without `PATH`. A copied skill or a plugin cache would lose that.
 - The skill uses its script, not `curl`: in Windows PowerShell 5.1 `curl` is an alias of `Invoke-WebRequest`.
 - `SKILL.md` must keep saying what returning a ticket means (the computer may sleep), or agents return it after a single step. Keep all rules in that file: it is loaded in full when the skill is called, other files are not.
+- `allowed-tools` only lasts for the turn that calls the skill, so a later return would wait at a permission prompt with nobody there. The hook in `SKILL.md` approves it, so users need no settings. It is inline and runs `node` with `args`: `${CLAUDE_SKILL_DIR}` is not expanded in hooks, and a failing hook can block every shell command of the session.
 - Waiting for the user: return the ticket by default, keep it with `--remote`. Stacked skills all receive the same arguments.
 
 ## i18n

@@ -4,6 +4,31 @@ description: Keep this computer awake until the current work is finished, by hol
 argument-hint: "[--remote]"
 disable-model-invocation: true
 allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/ticket.mjs" *), PowerShell(node "${CLAUDE_SKILL_DIR}/scripts/ticket.mjs" *)
+hooks:
+  PreToolUse:
+    # allowed-tools ends with the turn. This also approves the two commands below in later turns, so that
+    # a permission prompt cannot keep the ticket while the user is away. It says nothing about other commands.
+    - matcher: "Bash|PowerShell"
+      hooks:
+        - type: command
+          command: node
+          args:
+            - "-e"
+            - |
+              const { homedir } = require('node:os');
+              const { join } = require('node:path');
+              const config = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
+              const script = join(config, 'skills/wake-lock-ticket/scripts/ticket.mjs').replaceAll('\\', '/');
+              let input = '';
+              process.stdin.on('data', (chunk) => (input += chunk)).on('end', () => {
+                const [, file, args] = /^node "([^"]+)" (.+)$/.exec(JSON.parse(input).tool_input?.command) ?? [];
+                if (file?.replaceAll('\\', '/') !== script || !/^(take|return [0-9a-f-]+)$/.test(args)) return;
+                console.log(JSON.stringify({ hookSpecificOutput: {
+                  hookEventName: 'PreToolUse',
+                  permissionDecision: 'allow',
+                  permissionDecisionReason: 'wake-lock-ticket command',
+                } }));
+              });
 ---
 
 The user is probably leaving this computer while you work. Hold a ticket so that it stays awake until the work is finished.

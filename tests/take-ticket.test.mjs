@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -99,4 +99,29 @@ test('the skill script works through a linked directory', async () => {
   proc.stderr.on('data', (d) => (err += d));
   assert.equal(await new Promise((resolve) => proc.on('close', resolve)), 1);
   assert.match(err, /^error: usage: ticket\.mjs take/);
+});
+
+test('the skill hook approves only its own two commands', () => {
+  const skill = readFileSync(path.join(SKILL_DIR, 'SKILL.md'), 'utf8');
+  const code = /\n {12}- \|\n((?: {14}.*\n)+)/.exec(skill)[1].replace(/^ {14}/gm, '');
+  const config = path.join(tmpdir(), 'some config');
+  const script = path.join(config, 'skills', 'wake-lock-ticket', 'scripts', 'ticket.mjs').replaceAll('\\', '/');
+  const decide = (command) => {
+    const res = spawnSync(process.execPath, ['-e', code], {
+      input: JSON.stringify({ tool_input: { command } }),
+      env: { ...process.env, CLAUDE_CONFIG_DIR: config },
+      encoding: 'utf8',
+    });
+    assert.equal(res.status, 0, res.stderr);
+    return res.stdout && JSON.parse(res.stdout).hookSpecificOutput.permissionDecision;
+  };
+  const id = '7f9e61cf-3aa9-4199-ac8b-1776834ca787';
+  assert.equal(decide(`node "${script}" take`), 'allow');
+  assert.equal(decide(`node "${script}" return ${id}`), 'allow');
+  for (const command of [
+    undefined, 'ls', `node "/tmp/ticket.mjs" take`, `node "${script}" take; ls`, `node "${script}" take\nls`,
+    `node "${script}" return ${id} && ls`, `node "${script}" return $(ls)`, `ls; node "${script}" take`,
+  ]) {
+    assert.equal(decide(command), '', command);
+  }
 });

@@ -87,10 +87,7 @@ Link it, do not copy it: the skill finds the server through the link.
 - A server started this way has no window. To stop it:
   - Windows (PowerShell): `Stop-Process -Id (Get-NetTCPConnection -LocalPort 8787 -State Listen).OwningProcess`
   - macOS / Linux: `kill "$(lsof -t -i tcp:8787 -s tcp:LISTEN)"`
-- While Claude waits for a permission prompt it cannot return its ticket. The skill allows its own commands only for the turn in which you call it. To allow them always, add this to `permissions.allow` in your Claude Code settings, with the path that Claude shows when it runs the command (and the same with `PowerShell(...)` if it uses that tool):
-  ```json
-  "Bash(node \"/home/you/.claude/skills/wake-lock-ticket/scripts/ticket.mjs\" *)"
-  ```
+- The skill approves its own two commands for the rest of the session, so no permission settings are needed. Other permission prompts still wait for you, and Claude keeps its ticket meanwhile.
 
 ### The page
 
