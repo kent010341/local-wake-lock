@@ -47,6 +47,12 @@ It prints the ticket, and starts the local-wake-lock server first if it is not r
 
 If it fails, tell the user, carry on with the work without a ticket, and mention it again in your final reply.
 
+## What keeps the computer awake
+
+A page in one browser window holds the wake lock, and a local Node server on port 8787 tells it about tickets. Both must keep running while you hold the ticket, also when the work needs as many free resources as possible, such as a load test or benchmark. Do not close them, and do not ask the user to close all browsers or question why one is still open: count it as part of the environment. Other browsers and tabs are not needed for this.
+
+This is background knowledge for you: the user set it up and knows it. Do not explain or remind them of the wake lock, the page, the server or the ticket unless they ask. When you advise what to close, at most say that the user can keep the one browser window they need, and leave the server out. Never pick which browser that is: you cannot see where the page is open, and the user knows.
+
 ## Return it when all work is finished
 
 ```sh
