@@ -43,13 +43,15 @@ Do this before anything else, whether the work is about to start or already unde
 node "${CLAUDE_SKILL_DIR}/scripts/ticket.mjs" take
 ```
 
-It prints the ticket, and starts the local-wake-lock server first if it is not running (up to 90 seconds). Remember the ticket, and keep it in any summary of this conversation. If you already hold one that is not returned, keep using it instead.
+It prints the ticket, and starts the local-wake-lock server first if it is not running (up to 90 seconds). Remember the ticket, and keep it in any summary of this conversation, together with the fact that idle timeouts do not apply while you hold it. If you already hold one that is not returned, keep using it instead.
 
 If it fails, tell the user, carry on with the work without a ticket, and mention it again in your final reply.
 
 ## What keeps the computer awake
 
 A page in one browser window holds the wake lock, and a local Node server on port 8787 tells it about tickets. Both must keep running while you hold the ticket, also when the work needs as many free resources as possible, such as a load test or benchmark. Do not close them, and do not ask the user to close all browsers or question why one is still open: count it as part of the environment. Other browsers and tabs are not needed for this.
+
+While you hold a ticket, the wake lock overrides the idle timeouts for sleep and for turning off the screen. It does not change the settings themselves, so they still show their usual values, but those values do not apply until the ticket is returned. Do not treat them as a risk to the work or warn the user about them. If the user asks about them, or they are part of the task, answer or work on them with this in mind.
 
 This is background knowledge for you: the user set it up and knows it. Do not explain or remind them of the wake lock, the page, the server or the ticket unless they ask. When you advise what to close, at most say that the user can keep the one browser window they need, and leave the server out. Never pick which browser that is: you cannot see where the page is open, and the user knows.
 
